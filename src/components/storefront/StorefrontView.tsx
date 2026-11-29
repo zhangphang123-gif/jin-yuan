@@ -14,6 +14,12 @@ import { useLanguage, getCategoryLabel } from '../../context/LanguageContext';
 import { IMG_ZONGZI, IMG_MOONCAKE } from '../../utils/productImages';
 import { formatDisplayPhone, formatTelHref, formatWhatsAppPhone } from '../../utils/whatsapp';
 import {
+  isPickupOnlyRoastProduct,
+  isRoastPigProduct,
+  isWholeRoastPigVariant,
+  isHalfRoastPigVariant,
+} from '../../utils/deliveryRules';
+import {
   CategoryFilterOption,
   MeatFilterOption,
   ProductSortOption,
@@ -92,6 +98,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   const [mooncakeImgError, setMooncakeImgError] = useState(false);
   const { lang, t } = useLanguage();
 
+  const showSeasonal = Boolean(settings.showSeasonalSection);
   const storeCategories = resolveStoreCategories(settings);
 
   // Quick horizontal chips for mobile & tablet compact filter bar (consolidated Shaped Bak Kwa + dynamic categories)
@@ -101,6 +108,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     ];
     let insertedShaped = false;
     storeCategories.forEach((cat) => {
+      if (!showSeasonal && cat.id === 'seasonal') return;
       chips.push({
         id: cat.id,
         label: `${cat.emoji} ${t(cat.labelZh, cat.labelEn)}`,
@@ -309,6 +317,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
             heroBannerUrl={settings.heroBannerUrl}
             autoRotateSeconds={settings.bannerAutoRotateSeconds}
             grand={true}
+            showSeasonal={showSeasonal}
             onSelectCategory={(cat) => handleSelectCategory(cat as CategoryFilterOption)}
             onOpenStory={onOpenStory}
           />
@@ -353,7 +362,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t('搜尋美食（肉乾、造型、肉鬆、臘味、燒肉、肉粽、月餅）...', 'Search (Bak Kwa, Floss, Cured, Roast, Zongzi, Mooncake)...')}
+                placeholder={
+                  showSeasonal
+                    ? t('搜尋美食（肉乾、造型、肉鬆、臘味、燒肉、肉粽、月餅）...', 'Search (Bak Kwa, Floss, Cured, Roast, Zongzi, Mooncake)...')
+                    : t('搜尋美食（肉乾、造型、肉鬆、臘味、燒肉、年餅）...', 'Search (Bak Kwa, Floss, Cured, Roast, Cookies)...')
+                }
                 className="w-full pl-10 pr-4 py-2 sm:py-3 text-xs sm:text-sm bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-800 rounded-xl sm:rounded-2xl text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-red-800 shadow-xs"
               />
             </div>
@@ -413,7 +426,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                   { id: 'chicken', label: t('🐔 雞肉', '🐔 Chicken') },
                   { id: 'duck', label: t('🦆 燒鴨', '🦆 Duck') },
                   { id: 'cookies', label: t('🍪 年餅', '🍪 Cookies') },
-                  { id: 'seasonal', label: t('🎋 節慶限定', '🎋 Seasonal') },
+                  ...(showSeasonal ? [{ id: 'seasonal' as MeatFilterOption, label: t('🎋 節慶限定', '🎋 Seasonal') }] : []),
                 ] as { id: MeatFilterOption; label: string }[]
               ).map((m) => (
                 <button
@@ -665,7 +678,16 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                     const hasVariants = Boolean(product.variantOptions && product.variantOptions.length > 0);
                     const currentSpec = selectedSpecs[product.id];
                     const currentVariant = selectedVariants[product.id];
-                    const currentPrice = currentSpec ? currentSpec.price : product.price;
+                    const currentPrice = currentSpec
+                      ? currentSpec.price
+                      : hasSpecs
+                      ? product.specs![0].price
+                      : product.price;
+                    const displayUnitWeight = currentSpec
+                      ? currentSpec.spec
+                      : hasSpecs
+                      ? product.specs!.map((s) => s.spec).filter(Boolean).join(' / ')
+                      : product.unitWeight;
                     const isMissingSelection = highlightMissingSpecId === product.id;
                     const needsSelection = (hasSpecs && !currentSpec) || (hasVariants && !currentVariant);
                     const isCompact = mobileGridCols === 2;
@@ -704,7 +726,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                                 {getCategoryLabel(product.category, product.categoryLabelZh, lang, storeCategories)} · {meatLabel}
                               </span>
                               <span className="text-stone-500 font-mono text-[10px] sm:text-[11px] shrink-0">
-                                {currentSpec ? currentSpec.spec : product.unitWeight}
+                                {displayUnitWeight}
                               </span>
                             </div>
 
@@ -733,6 +755,36 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                             >
                               {lang === 'en' ? product.descriptionEn || product.descriptionZh : product.descriptionZh}
                             </p>
+
+                            {isPickupOnlyRoastProduct(product) && (
+                              <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/70 text-[10px] sm:text-[11px] font-bold text-red-800 dark:text-red-300 leading-tight">
+                                <MapPin className="w-3 h-3 shrink-0" />
+                                <span>{t('僅限門市自取 · 無送貨', 'Store Pickup Only · No Delivery')}</span>
+                              </div>
+                            )}
+
+                            {isRoastPigProduct(product) && (
+                              <div
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] sm:text-[11px] font-bold leading-tight ${
+                                  isWholeRoastPigVariant(currentSpec?.spec)
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                                    : 'bg-amber-50 dark:bg-amber-950/45 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                                }`}
+                              >
+                                {isWholeRoastPigVariant(currentSpec?.spec) ? (
+                                  <Truck className="w-3 h-3 shrink-0" />
+                                ) : (
+                                  <MapPin className="w-3 h-3 shrink-0" />
+                                )}
+                                <span>
+                                  {isWholeRoastPigVariant(currentSpec?.spec)
+                                    ? t('可門市自取 · 檳城區提供送貨', 'Pickup · Penang Delivery Available')
+                                    : isHalfRoastPigVariant(currentSpec?.spec)
+                                    ? t('半條僅限門市自取（整條檳城可送貨）', 'Half: Pickup Only · Whole: Penang Delivery')
+                                    : t('門市自取 · 整條燒豬檳城可送貨', 'Pickup · Whole Pig Penang Delivery')}
+                                </span>
+                              </div>
+                            )}
 
                             {/* Weight Selection Buttons */}
                             {hasSpecs && (
@@ -942,7 +994,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         </div>
       </section>
 
-      {/* 5A. Dedicated Standalone Section: 【歲時節慶典藏 · 節慶限定系列】 (Positioned right above Brand Story) */}
+      {/* 5A. Dedicated Standalone Section: 【歲時節慶典藏 · 節慶限定系列】 (Positioned right above Brand Story; hidden when tucked away in admin) */}
+      {showSeasonal && (
       <section
         id="seasonal-specials"
         className="py-8 sm:py-12 bg-gradient-to-br from-[#4A0E0E] via-[#6B1414] to-[#3B0A0A] text-stone-100 border-y border-amber-500/35 relative overflow-hidden"
@@ -1215,6 +1268,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* 5B. Brand Story Swipable Banner Section */}
       <section className="py-8 sm:py-12 bg-stone-100 dark:bg-stone-900/60 border-t border-stone-200 dark:border-stone-800">

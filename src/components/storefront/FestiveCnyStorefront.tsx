@@ -9,6 +9,12 @@ import { useLanguage, getCategoryLabel } from '../../context/LanguageContext';
 import { OFFICIAL_LOGO_URL, IMG_ZONGZI, IMG_MOONCAKE } from '../../utils/productImages';
 import { formatDisplayPhone, formatTelHref, formatWhatsAppPhone } from '../../utils/whatsapp';
 import {
+  isPickupOnlyRoastProduct,
+  isRoastPigProduct,
+  isWholeRoastPigVariant,
+  isHalfRoastPigVariant,
+} from '../../utils/deliveryRules';
+import {
   CategoryFilterOption,
   MeatFilterOption,
   ProductSortOption,
@@ -101,9 +107,13 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
     t('您好王女士！我想諮詢錦源新年年貨、吉祥造型肉乾與企業禮盒團購。', 'Hello Jin Yuan! I would like to inquire about CNY gift hampers and bulk orders.')
   )}`;
 
+  const showSeasonal = Boolean(settings.showSeasonalSection);
+
   // Ensure Monumental Hero Banner uses admin bannerSlides, enhanced with CNY festive banquet lead if no custom pure-image slides exist
   const festiveBannerSlides = useMemo<BannerSlide[]>(() => {
-    const activeAdminSlides = (settings.bannerSlides || []).filter((s) => s.active !== false);
+    const activeAdminSlides = (settings.bannerSlides || []).filter(
+      (s) => s.active !== false && (showSeasonal || s.ctaTarget !== 'seasonal')
+    );
     if (activeAdminSlides.length > 0) {
       return activeAdminSlides;
     }
@@ -123,7 +133,7 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
         active: true,
       },
     ];
-  }, [settings.bannerSlides]);
+  }, [settings.bannerSlides, showSeasonal]);
 
   const categoryTabs: { id: CategoryFilterOption; labelZh: string; labelEn: string }[] = useMemo(() => {
     const list: { id: CategoryFilterOption; labelZh: string; labelEn: string }[] = [
@@ -131,6 +141,7 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
     ];
     let insertedShaped = false;
     storeCategories.forEach((cat) => {
+      if (!showSeasonal && cat.id === 'seasonal') return;
       list.push({ id: cat.id, labelZh: cat.labelZh, labelEn: cat.labelEn });
       if (cat.id === 'bakkwa') {
         list.push({ id: 'shaped', labelZh: '吉祥造型肉乾', labelEn: 'Shaped Bak Kwa' });
@@ -141,7 +152,7 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
       list.splice(1, 0, { id: 'shaped', labelZh: '吉祥造型肉乾', labelEn: 'Shaped Bak Kwa' });
     }
     return list;
-  }, [storeCategories]);
+  }, [storeCategories, showSeasonal]);
 
   const filteredByCriteria = products.filter((p) =>
     matchesProductFilters(p, selectedMeat, selectedCategory, searchQuery, inStockOnly, selectedShape)
@@ -347,13 +358,15 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
             >
               {t('新春年餅', 'CNY Cookies')}
             </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('cny-seasonal')}
-              className="hover:text-[#7A1215] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {t('歲時節慶', 'Seasonal Editions')}
-            </button>
+            {showSeasonal && (
+              <button
+                type="button"
+                onClick={() => scrollToSection('cny-seasonal')}
+                className="hover:text-[#7A1215] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {t('歲時節慶', 'Seasonal Editions')}
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenStory}
@@ -416,7 +429,9 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
               { label: t('古法炭烤豬 / 雞肉乾', 'Charcoal Bak Kwa'), action: () => { handleSelectCategory('bakkwa'); scrollToSection('cny-catalog'); } },
               { label: t('吉祥造型迎春肉乾', 'Auspicious Shaped Bak Kwa'), action: () => { handleSelectCategory('shaped'); scrollToSection('cny-catalog'); } },
               { label: t('新春手工鳳梨酥＆年餅', 'Artisan CNY Cookies'), action: () => { handleSelectCategory('cookies'); scrollToSection('cny-catalog'); } },
-              { label: t('歲時節慶限定點心', 'Seasonal Exclusives'), action: () => scrollToSection('cny-seasonal') },
+              ...(showSeasonal
+                ? [{ label: t('歲時節慶限定點心', 'Seasonal Exclusives'), action: () => scrollToSection('cny-seasonal') }]
+                : []),
               { label: t('錦源四十載品牌傳奇', '1985 Heritage Story'), action: () => { setMobileMenuOpen(false); onOpenStory(); } },
               { label: t('檳城柴楞公園門市自取', 'Penang Flagship Store'), action: () => scrollToSection('cny-contact') },
             ].map((item, i) => (
@@ -648,7 +663,7 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
                     { id: 'chicken', label: t('雞肉系列', 'Chicken') },
                     { id: 'duck', label: t('燒鴨燒臘', 'Duck') },
                     { id: 'cookies', label: t('手工年餅', 'Cookies') },
-                    { id: 'seasonal', label: t('節慶限定', 'Seasonal') },
+                    ...(showSeasonal ? [{ id: 'seasonal' as MeatFilterOption, label: t('節慶限定', 'Seasonal') }] : []),
                   ] as { id: MeatFilterOption; label: string }[]
                 ).map((m) => (
                   <button
@@ -760,7 +775,16 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
                 const hasVariants = Boolean(product.variantOptions && product.variantOptions.length > 0);
                 const currentSpec = selectedSpecs[product.id];
                 const currentVariant = selectedVariants[product.id];
-                const currentPrice = currentSpec ? currentSpec.price : product.price;
+                const currentPrice = currentSpec
+                  ? currentSpec.price
+                  : hasSpecs
+                  ? product.specs![0].price
+                  : product.price;
+                const displayUnitWeight = currentSpec
+                  ? currentSpec.spec
+                  : hasSpecs
+                  ? product.specs!.map((s) => s.spec).filter(Boolean).join(' / ')
+                  : product.unitWeight;
                 const isMissingSelection = highlightMissingSpecId === product.id;
                 const needsSelection = (hasSpecs && !currentSpec) || (hasVariants && !currentVariant);
                 const meatLabel = getMeatLabel(inferProductMeatTag(product), lang);
@@ -787,7 +811,7 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
                             {getCategoryLabel(product.category, product.categoryLabelZh, lang, storeCategories)} · {meatLabel}
                           </span>
                           <span className="shrink-0 font-mono text-[#8A7B73]">
-                            {currentSpec ? currentSpec.spec : product.unitWeight}
+                            {displayUnitWeight}
                           </span>
                         </div>
 
@@ -808,6 +832,36 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
                         <p className="text-xs text-[#665852] line-clamp-2 leading-relaxed">
                           {lang === 'en' ? product.descriptionEn || product.descriptionZh : product.descriptionZh}
                         </p>
+
+                        {isPickupOnlyRoastProduct(product) && (
+                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 border border-red-200 text-[11px] font-bold text-[#7A1215] leading-tight">
+                            <MapPin className="w-3 h-3 shrink-0" />
+                            <span>{t('僅限門市自取 · 無送貨', 'Store Pickup Only · No Delivery')}</span>
+                          </div>
+                        )}
+
+                        {isRoastPigProduct(product) && (
+                          <div
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold leading-tight ${
+                              isWholeRoastPigVariant(currentSpec?.spec)
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                : 'bg-amber-50 border-amber-200 text-amber-900'
+                            }`}
+                          >
+                            {isWholeRoastPigVariant(currentSpec?.spec) ? (
+                              <Truck className="w-3 h-3 shrink-0" />
+                            ) : (
+                              <MapPin className="w-3 h-3 shrink-0" />
+                            )}
+                            <span>
+                              {isWholeRoastPigVariant(currentSpec?.spec)
+                                ? t('可門市自取 · 檳城區提供送貨', 'Pickup · Penang Delivery Available')
+                                : isHalfRoastPigVariant(currentSpec?.spec)
+                                ? t('半條僅限門市自取（整條檳城可送貨）', 'Half: Pickup Only · Whole: Penang Delivery')
+                                : t('門市自取 · 整條燒豬檳城可送貨', 'Pickup · Whole Pig Penang Delivery')}
+                            </span>
+                          </div>
+                        )}
 
                         {/* Specs Picker */}
                         {hasSpecs && (
@@ -963,16 +1017,31 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
       </section>
 
       {/* SECTION 3: IMPERIAL CRIMSON SEASONAL & 1985 HERITAGE BAND */}
-      <section id="cny-seasonal" className="bg-gradient-to-br from-[#580A0D] via-[#711014] to-[#450709] text-[#FBF7F0] py-14 sm:py-20 border-y border-[#D4AF37]/35">
+      <section
+        id="cny-seasonal"
+        className={`bg-gradient-to-br from-[#580A0D] via-[#711014] to-[#450709] text-[#FBF7F0] border-y border-[#D4AF37]/35 ${
+          showSeasonal ? 'py-14 sm:py-20' : 'py-10 sm:py-12'
+        }`}
+      >
         <div className="max-w-[1440px] mx-auto px-3 sm:px-8 space-y-10">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#D4AF37]/25 pb-6">
+          <div
+            className={`flex flex-col md:flex-row md:items-end justify-between gap-4 ${
+              showSeasonal ? 'border-b border-[#D4AF37]/25 pb-6' : ''
+            }`}
+          >
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-[#E3BE6A] font-bold">
                 <Sparkles className="w-4 h-4 shrink-0" />
-                <span>{t('歲時節慶典藏 · 四十年品牌傳承', 'SEASONAL EXCLUSIVES & 1985 HERITAGE')}</span>
+                <span>
+                  {showSeasonal
+                    ? t('歲時節慶典藏 · 四十年品牌傳承', 'SEASONAL EXCLUSIVES & 1985 HERITAGE')
+                    : t('四十年品牌傳承 · 1985 檳城古早炭火工藝', '1985 PENANG CHARCOAL HERITAGE')}
+                </span>
               </div>
               <h2 className="font-serif-brand text-2xl sm:text-4xl font-black text-[#FBF7F0] text-balance">
-                {t('端午五香肉粽 · 中秋手工月餅 ＆ 1985 傳奇故事', 'Festive Exclusives & Heritage Story')}
+                {showSeasonal
+                  ? t('端午五香肉粽 · 中秋手工月餅 ＆ 1985 傳奇故事', 'Festive Exclusives & Heritage Story')
+                  : t('四十年品牌傳承 · 1985 錦源傳奇故事', 'Forty Years of Craftsmanship · Heritage 1985')}
               </h2>
             </div>
 
@@ -986,6 +1055,7 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
             </button>
           </div>
 
+          {showSeasonal && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Zongzi Card */}
             <div className="bg-[#FBF7F0] text-[#211715] rounded-2xl overflow-hidden border border-[#D4AF37]/60 shadow-xl flex flex-col sm:flex-row">
@@ -1140,6 +1210,7 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
               </div>
             </div>
           </div>
+          )}
         </div>
       </section>
 

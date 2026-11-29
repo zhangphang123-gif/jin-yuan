@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CartItem, OrderCustomerInfo, StoreOrder, StoreSettings } from '../../types/store';
 import { OFFICIAL_QR_URL } from '../../utils/productImages';
 import { resolveReferralForOrder } from '../../utils/referralTracker';
 import { formatDisplayPhone, formatTelHref } from '../../utils/whatsapp';
+import { analyzeCartDelivery } from '../../utils/deliveryRules';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   X,
@@ -15,6 +16,8 @@ import {
   CheckCircle2,
   Loader2,
   AlertCircle,
+  AlertTriangle,
+  MapPin,
   Gift,
   ZoomIn
 } from 'lucide-react';
@@ -61,7 +64,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [qrZoomOpen, setQrZoomOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const deliveryAnalysis = analyzeCartDelivery(cartItems);
+  const isPickupOnlyCart = deliveryAnalysis.mode === 'pickup_only';
+  const isPenangOnlyDelivery = deliveryAnalysis.mode === 'penang_only_or_pickup';
+
+  useEffect(() => {
+    if (isOpen && isPickupOnlyCart && formData.deliveryMethod !== 'store_pickup') {
+      setFormData((prev) => ({ ...prev, deliveryMethod: 'store_pickup' }));
+    }
+  }, [isOpen, isPickupOnlyCart, formData.deliveryMethod]);
+
   if (!isOpen) return null;
+
+  const effectiveDeliveryMethod = isPickupOnlyCart ? 'store_pickup' : formData.deliveryMethod;
 
   const subtotal = cartItems.reduce(
     (acc, item) => acc + (item.selectedPrice || item.product.price) * item.quantity,
@@ -69,7 +84,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   );
   const isFreeShipping = subtotal >= settings.freeShippingThreshold || freeShippingGranted;
   const shippingFee =
-    isFreeShipping || formData.deliveryMethod === 'store_pickup' ? 0 : settings.defaultShippingFee;
+    isFreeShipping || effectiveDeliveryMethod === 'store_pickup' ? 0 : settings.defaultShippingFee;
   const total = Math.max(0, subtotal - discountAmount + shippingFee);
 
   const qrImageSrc = settings.paymentQrCodeUrl || OFFICIAL_QR_URL;
@@ -134,10 +149,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       status: 'pending',
       customer: {
         ...formData,
+        deliveryMethod: effectiveDeliveryMethod,
         address:
-          formData.deliveryMethod === 'store_pickup'
+          effectiveDeliveryMethod === 'store_pickup'
             ? settings.storeAddress
             : formData.address,
+        postalCode:
+          effectiveDeliveryMethod === 'store_pickup' ? '' : formData.postalCode,
       },
       items: cartItems.map((item) => ({
         productId: item.productId,
@@ -269,33 +287,93 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <span>{t('2. 配送方式 (Delivery Method)', '2. Delivery Method')}</span>
             </h3>
 
+            {isPickupOnlyCart && (
+              <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/45 border border-red-200 dark:border-red-900/70 text-xs text-red-900 dark:text-red-200 flex items-start gap-2 leading-relaxed">
+                <AlertTriangle className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-bold">
+                    {t(
+                      '此訂單包含僅限自取的燒臘商品，僅提供【門市自取】，沒有送貨服務。',
+                      'This order contains pickup-only roast items and is restricted to Store Pickup Only (No Delivery).'
+                    )}
+                  </p>
+                  <p className="text-[11px] text-red-800/90 dark:text-red-300/90">
+                    {t(
+                      `僅限自取項目：${deliveryAnalysis.pickupOnlyItemNames.join('、')}（整條燒豬在檳城地區才提供送貨）。`,
+                      `Pickup-only items: ${deliveryAnalysis.pickupOnlyItemNamesEn.join(', ')} (Penang delivery is only available for Whole Roast Pig).`
+                    )}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {isPenangOnlyDelivery && (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/45 border border-amber-200 dark:border-amber-900/70 text-xs text-amber-950 dark:text-amber-200 flex items-start gap-2 leading-relaxed">
+                <Truck className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-bold">
+                    {t(
+                      '本單含【一整條燒豬】：可選擇門市自取，或【檳城區送貨】。',
+                      'Whole Roast Pig included: Choose Store Pickup or Penang-Only Delivery.'
+                    )}
+                  </p>
+                  <p className="text-[11px] opacity-90">
+                    {t(
+                      '送貨服務僅限檳城地區（檳島／威省），外州恕不提供郵寄或送貨。',
+                      'Delivery is strictly within Penang (Island / Mainland) only; out-of-state shipping is unavailable.'
+                    )}
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
               <label
-                className={`p-3 rounded-lg border cursor-pointer transition-all ${
-                  formData.deliveryMethod === 'express_delivery'
-                    ? 'border-red-800 dark:border-red-400 bg-red-50/50 dark:bg-red-950/30 font-semibold'
-                    : 'border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-950'
+                className={`p-3 rounded-lg border transition-all ${
+                  isPickupOnlyCart
+                    ? 'border-stone-200 dark:border-stone-800 bg-stone-100/80 dark:bg-stone-950/60 opacity-55 cursor-not-allowed'
+                    : effectiveDeliveryMethod === 'express_delivery'
+                    ? 'border-red-800 dark:border-red-400 bg-red-50/50 dark:bg-red-950/30 font-semibold cursor-pointer'
+                    : 'border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-950 cursor-pointer'
                 }`}
               >
                 <input
                   type="radio"
                   name="deliveryMethod"
                   value="express_delivery"
-                  checked={formData.deliveryMethod === 'express_delivery'}
-                  onChange={() => setFormData({ ...formData, deliveryMethod: 'express_delivery' })}
+                  disabled={isPickupOnlyCart}
+                  checked={effectiveDeliveryMethod === 'express_delivery'}
+                  onChange={() => {
+                    if (!isPickupOnlyCart) {
+                      setFormData({ ...formData, deliveryMethod: 'express_delivery' });
+                    }
+                  }}
                   className="sr-only"
                 />
-                <div className="font-bold text-stone-900 dark:text-stone-100">
-                  {t('全馬快遞宅配 (Express Delivery)', 'Express Delivery (Malaysia)')}
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="font-bold text-stone-900 dark:text-stone-100">
+                    {isPenangOnlyDelivery
+                      ? t('檳城區送貨 (Penang Only)', 'Penang Delivery Only')
+                      : t('全馬快遞宅配 (Express Delivery)', 'Express Delivery (Malaysia)')}
+                  </span>
+                  {isPickupOnlyCart && (
+                    <span className="px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300 text-[10px] font-bold shrink-0">
+                      {t('不適用', 'Unavailable')}
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-stone-500 mt-0.5">
-                  {t('PosLaju / J&T 專屬紙箱真空發貨', 'Vacuum-packed courier nationwide')}
+                  {isPickupOnlyCart
+                    ? t('購物車含僅限自取燒臘，恕不送貨', 'Unavailable due to pickup-only roast items')
+                    : isPenangOnlyDelivery
+                    ? t('僅限檳城地區專送（一整條燒豬適用，外州不送）', 'Penang area only for Whole Roast Pig (no out-of-state)')
+                    : t('PosLaju / J&T 專屬紙箱真空發貨', 'Vacuum-packed courier nationwide')}
                 </div>
               </label>
 
               <label
                 className={`p-3 rounded-lg border cursor-pointer transition-all ${
-                  formData.deliveryMethod === 'store_pickup'
+                  effectiveDeliveryMethod === 'store_pickup'
                     ? 'border-red-800 dark:border-red-400 bg-red-50/50 dark:bg-red-950/30 font-semibold'
                     : 'border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-950'
                 }`}
@@ -304,12 +382,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   type="radio"
                   name="deliveryMethod"
                   value="store_pickup"
-                  checked={formData.deliveryMethod === 'store_pickup'}
+                  checked={effectiveDeliveryMethod === 'store_pickup'}
                   onChange={() => setFormData({ ...formData, deliveryMethod: 'store_pickup' })}
                   className="sr-only"
                 />
-                <div className="font-bold text-stone-900 dark:text-stone-100">
-                  {t('門市自取 (Store Pickup)', 'Store Pickup (Penang)')}
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="font-bold text-stone-900 dark:text-stone-100 flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-red-700 shrink-0" />
+                    {t('門市自取 (Store Pickup)', 'Store Pickup (Penang)')}
+                  </span>
+                  {isPickupOnlyCart && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold shrink-0">
+                      {t('已鎖定自取', 'Required')}
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-stone-500 mt-0.5">
                   {t('錦源柴楞公園門市自取免運費', 'Free pickup at Chai Leng Park store')}
@@ -318,18 +404,24 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </div>
 
             <div className="text-xs space-y-2 pt-1">
-              {formData.deliveryMethod === 'express_delivery' ? (
+              {effectiveDeliveryMethod === 'express_delivery' ? (
                 <>
                   <div>
                     <label className="block text-stone-500 mb-1">
-                      {t('詳細送貨地址 (門牌 / 路名 / 州屬) *', 'Delivery Address *')}
+                      {isPenangOnlyDelivery
+                        ? t('檳城區送貨地址（僅限檳島 / 威省 Penang） *', 'Penang Delivery Address (Penang Only) *')
+                        : t('詳細送貨地址 (門牌 / 路名 / 州屬) *', 'Delivery Address *')}
                     </label>
                     <textarea
                       rows={2}
                       required
                       value={formData.address}
                       onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                      placeholder="No. 18, Jalan Austin Heights 8/3, Taman Mount Austin, 81100 Johor Bahru, Johor"
+                      placeholder={
+                        isPenangOnlyDelivery
+                          ? 'No. 18, Lebuh Kurau 5, Chai Leng Park, 13700 Perai, Penang'
+                          : 'No. 18, Jalan Austin Heights 8/3, Taman Mount Austin, 81100 Johor Bahru, Johor'
+                      }
                       className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-950 border border-stone-300 dark:border-stone-700 rounded-md text-stone-900 dark:text-stone-100"
                     />
                   </div>
@@ -340,7 +432,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       required
                       value={formData.postalCode}
                       onChange={(e) => setFormData({ ...formData, postalCode: e.target.value })}
-                      placeholder="81100"
+                      placeholder={isPenangOnlyDelivery ? '13700' : '81100'}
                       className="w-36 px-3 py-1.5 bg-stone-50 dark:bg-stone-950 border border-stone-300 dark:border-stone-700 rounded-md text-stone-900 dark:text-stone-100"
                     />
                   </div>
@@ -578,9 +670,21 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
               )}
               <div className="flex justify-between">
-                <span>{t('快遞運費:', 'Delivery Fee:')}</span>
+                <span>
+                  {effectiveDeliveryMethod === 'store_pickup'
+                    ? t('取貨方式:', 'Pickup:')
+                    : isPenangOnlyDelivery
+                    ? t('檳城區送貨運費:', 'Penang Delivery Fee:')
+                    : t('快遞運費:', 'Delivery Fee:')}
+                </span>
                 <span className="font-mono text-stone-900 dark:text-stone-100">
-                  {shippingFee === 0 ? t('全馬免運 (Free)', 'Free') : `RM ${shippingFee}`}
+                  {effectiveDeliveryMethod === 'store_pickup'
+                    ? t('門市自取免運 (RM 0)', 'Store Pickup Free (RM 0)')
+                    : shippingFee === 0
+                    ? isPenangOnlyDelivery
+                      ? t('免運 (Free)', 'Free')
+                      : t('全馬免運 (Free)', 'Free')
+                    : `RM ${shippingFee}`}
                 </span>
               </div>
               <div className="flex justify-between items-center text-sm font-bold text-stone-900 dark:text-stone-100 pt-1.5 border-t border-stone-200 dark:border-stone-800">

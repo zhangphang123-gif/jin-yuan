@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { User } from 'firebase/auth';
 import {
   StoreProduct,
@@ -29,7 +29,7 @@ import { appendOrderToSheet } from './utils/googleSheets';
 import { setCloudinaryRuntimeConfig } from './utils/cloudinaryService';
 import { sortCatalogProducts } from './utils/productFilters';
 import { generatePageMeta, syncDynamicSeoMetadata } from './utils/seo';
-import { captureReferralFromUrl, clearReferralTracking } from './utils/referralTracker';
+import { captureReferralFromUrl } from './utils/referralTracker';
 import { getSavedThemeFromLocalStorage, saveThemeToLocalStorage } from './utils/themeStorage';
 import { useLanguage } from './context/LanguageContext';
 import { CheckCircle2 } from 'lucide-react';
@@ -45,6 +45,7 @@ import {
   deleteProductFromFirestore,
   updateProductStockInFirestore,
   updateProductPriceInFirestore,
+  updateProductHiddenInFirestore,
   updateProductImageInFirestore,
   updateProductImagesInFirestore,
   createCustomerOrderInFirestore,
@@ -55,11 +56,17 @@ import {
   restoreStarterProductsToFirestore,
   mergePendingNewReleaseProducts,
   autoSyncNewReleaseProductsIfNeeded,
+  autoSyncShapedBakKwaPricingIfNeeded,
+  autoSyncFlavorBakKwaAndNormalizeIfNeeded,
   resetCatalogToDefaultsInFirestore,
   onAdminAuthStateChanged,
   adminLogout,
   isAllowedAdminUser,
-  isQuotaExceededError
+  isQuotaExceededError,
+  readStorefrontCache,
+  writeStorefrontCache,
+  syncProductCatalogBundleToFirestore,
+  didLastProductFetchUseBundle
 } from './utils/firebaseService';
 
 export default function App() {
@@ -110,9 +117,16 @@ export default function App() {
   // Guards to ensure one-time load on mount / per signed-in admin without any StrictMode/focus loop
   const hasLoadedPublicRef = useRef(false);
   const hasAutoSyncedNewReleaseRef = useRef(false);
+  const hasAutoSyncedShapedPriceRef = useRef(false);
+  const hasAutoSyncedFlavorPriceRef = useRef(false);
+  const hasAutoBuiltBundleRef = useRef(false);
   const loadedOrdersForUidRef = useRef<string | null>(null);
   const adminUserRef = useRef<User | null>(null);
   adminUserRef.current = adminUser;
+  const productsRef = useRef<StoreProduct[]>([]);
+  productsRef.current = products;
+  const settingsRef = useRef<StoreSettings>(settings);
+  settingsRef.current = settings;
   const referralsRef = useRef<StoreReferral[]>([]);
   referralsRef.current = referrals;
   const cartToastTimerRef = useRef<number | null>(null);
@@ -125,14 +139,50 @@ export default function App() {
     });
   }, [settings.cloudinaryCloudName, settings.cloudinaryUploadPreset]);
 
-  const loadPublicCatalogAndSettings = useCallback(async () => {
+  const loadPublicCatalogAndSettings = useCallback(async (forceRefresh = false) => {
     setCloudError(null);
+
+    // Fast path: 0 Firestore reads when returning/refreshing within 5-minute TTL
+    if (!forceRefresh) {
+      const cached = readStorefrontCache();
+      if (cached) {
+        const mergedCached = mergePendingNewReleaseProducts(cached.products, cached.settings);
+        productsRef.current = mergedCached;
+        settingsRef.current = cached.settings;
+        setProducts(mergedCached);
+        setSettings(cached.settings);
+        setLastSyncedAt(
+          new Date(cached.cachedAt).toLocaleTimeString('zh-MY', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
+        );
+        return;
+      }
+    }
+
+    const isAdminForceRefresh = Boolean(
+      forceRefresh && adminUserRef.current && isAllowedAdminUser(adminUserRef.current)
+    );
+
     const [cloudProducts, cloudSettings] = await Promise.all([
-      fetchProductsFromFirestore(),
-      fetchStoreSettingsFromFirestore(),
+      fetchProductsFromFirestore({ forceCollectionScan: isAdminForceRefresh }),
+      fetchStoreSettingsFromFirestore(forceRefresh),
     ]);
-    setProducts(mergePendingNewReleaseProducts(cloudProducts, cloudSettings));
+
+    const mergedProducts = mergePendingNewReleaseProducts(cloudProducts, cloudSettings);
+    productsRef.current = mergedProducts;
+    settingsRef.current = cloudSettings;
+    setProducts(mergedProducts);
     setSettings(cloudSettings);
+    writeStorefrontCache(mergedProducts, cloudSettings);
+
+    // When admin forces a full refresh, rebuild the single-document catalog bundle automatically
+    if (isAdminForceRefresh && mergedProducts.length > 0) {
+      await syncProductCatalogBundleToFirestore(mergedProducts);
+    }
+
     setLastSyncedAt(new Date().toLocaleTimeString('zh-MY', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
   }, []);
 
@@ -169,7 +219,7 @@ export default function App() {
     setIsRefreshingCloud(true);
     setCloudError(null);
     try {
-      await loadPublicCatalogAndSettings();
+      await loadPublicCatalogAndSettings(true);
       if (adminUserRef.current && isAllowedAdminUser(adminUserRef.current)) {
         await loadProtectedOrders();
         if (hasLoadedReferrals) {
@@ -297,13 +347,96 @@ export default function App() {
     autoSyncNewReleaseProductsIfNeeded(products, settings)
       .then((res) => {
         if (!res) return;
+        productsRef.current = res.products;
+        settingsRef.current = res.settings;
         setProducts(res.products);
         setSettings(res.settings);
+        writeStorefrontCache(res.products, res.settings);
       })
       .catch((err) => {
         console.warn('Auto-sync of new starter products skipped:', err);
       });
   }, [isAuthReady, adminUser, isLoadingCloudData, products, settings]);
+
+  // 4A. One-time background batch write updating all shaped Bak Kwa to 250g RM 38 / 500g RM 76 / 1kg RM 152
+  useEffect(() => {
+    if (
+      !isAuthReady ||
+      !adminUser ||
+      isLoadingCloudData ||
+      products.length === 0 ||
+      hasAutoSyncedShapedPriceRef.current ||
+      settings.shapedBakKwaPriceV38Synced
+    ) {
+      return;
+    }
+
+    hasAutoSyncedShapedPriceRef.current = true;
+    autoSyncShapedBakKwaPricingIfNeeded(productsRef.current, settingsRef.current)
+      .then((res) => {
+        if (!res) return;
+        productsRef.current = res.products;
+        settingsRef.current = res.settings;
+        setProducts(res.products);
+        setSettings(res.settings);
+        writeStorefrontCache(res.products, res.settings);
+      })
+      .catch((err) => {
+        console.warn('Auto-sync of shaped Bak Kwa pricing skipped:', err);
+      });
+  }, [isAuthReady, adminUser, isLoadingCloudData, products, settings]);
+
+  // 4A2. One-time background batch write updating Black Pepper & Mala Bak Kwa (300g RM 42 / 500g RM 68 / 1kg RM 136)
+  //      and synchronizing stale unitWeight & base price across all products to match their specs
+  useEffect(() => {
+    if (
+      !isAuthReady ||
+      !adminUser ||
+      isLoadingCloudData ||
+      products.length === 0 ||
+      hasAutoSyncedFlavorPriceRef.current ||
+      settings.flavorBakKwaPriceV42Synced
+    ) {
+      return;
+    }
+
+    hasAutoSyncedFlavorPriceRef.current = true;
+    autoSyncFlavorBakKwaAndNormalizeIfNeeded(productsRef.current, settingsRef.current)
+      .then((res) => {
+        if (!res) return;
+        productsRef.current = res.products;
+        settingsRef.current = res.settings;
+        setProducts(res.products);
+        setSettings(res.settings);
+        writeStorefrontCache(res.products, res.settings);
+      })
+      .catch((err) => {
+        console.warn('Auto-sync of flavor Bak Kwa pricing & spec normalization skipped:', err);
+      });
+  }, [isAuthReady, adminUser, isLoadingCloudData, products, settings]);
+
+  // 4B. Auto-build the single-document product catalog bundle once when an authorized Admin signs in
+  useEffect(() => {
+    if (
+      !isAuthReady ||
+      !adminUser ||
+      isLoadingCloudData ||
+      products.length === 0 ||
+      hasAutoBuiltBundleRef.current ||
+      didLastProductFetchUseBundle()
+    ) {
+      return;
+    }
+
+    hasAutoBuiltBundleRef.current = true;
+    syncProductCatalogBundleToFirestore(products)
+      .then(() => {
+        writeStorefrontCache(productsRef.current, settingsRef.current);
+      })
+      .catch((err) => {
+        console.warn('Initial catalog bundle build skipped:', err);
+      });
+  }, [isAuthReady, adminUser, isLoadingCloudData, products]);
 
   // 0. Purely local silent capture of ?ref=xxx (ZERO Firebase reads!)
   useEffect(() => {
@@ -312,13 +445,20 @@ export default function App() {
 
   const effectiveTheme: StorefrontTheme = localThemeOverride ?? settings.storefrontTheme ?? 'classic';
 
-  // 5. Generate unique meta title & description from current catalog/settings and keep SEO tags synced
+  // Public storefront catalog excludes hidden products and seasonal products when seasonal showcase is tucked away
+  const showSeasonal = Boolean(settings.showSeasonalSection);
+  const visibleProducts = useMemo(
+    () => products.filter((p) => !p.hidden && (showSeasonal || p.category !== 'seasonal')),
+    [products, showSeasonal]
+  );
+
+  // 5. Generate unique meta title & description from current visible catalog/settings and keep SEO tags synced
   useEffect(() => {
     const themedSettings = { ...settings, storefrontTheme: effectiveTheme };
-    const pageMeta = generatePageMeta(themedSettings, products, currentView);
+    const pageMeta = generatePageMeta(themedSettings, visibleProducts, currentView);
     document.title = pageMeta.title;
-    syncDynamicSeoMetadata(themedSettings, products, currentView);
-  }, [settings, products, currentView, effectiveTheme]);
+    syncDynamicSeoMetadata(themedSettings, visibleProducts, currentView);
+  }, [settings, visibleProducts, currentView, effectiveTheme]);
 
   // Admin Guarded Entry Handler
   const handleRequestAdminView = () => {
@@ -362,12 +502,16 @@ export default function App() {
 
   const handleUpdateLogo = async (url: string) => {
     const saved = await saveStoreSettingsToFirestore({ ...settings, logoUrl: url });
+    settingsRef.current = saved;
     setSettings(saved);
+    writeStorefrontCache(productsRef.current, saved);
   };
 
   const handleUpdateBanner = async (url: string) => {
     const saved = await saveStoreSettingsToFirestore({ ...settings, heroBannerUrl: url });
+    settingsRef.current = saved;
     setSettings(saved);
+    writeStorefrontCache(productsRef.current, saved);
   };
 
   // Cart operations with weight specs support
@@ -455,35 +599,24 @@ export default function App() {
   };
 
   // Explicit Order submission ("確認下單" button click -> single Firestore write)
+  // Stock is NOT deducted while order is pending; it is safely deducted when admin confirms the order.
   const handleOrderCreated = async (newOrder: StoreOrder) => {
-    await createCustomerOrderInFirestore(newOrder);
-    clearReferralTracking();
+    const pendingOrder: StoreOrder = { ...newOrder, stockDeducted: false };
+    await createCustomerOrderInFirestore(pendingOrder);
 
-    // Update local state immediately so UI reflects the new order without extra reads
-    setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);
-    setProducts((prev) =>
-      prev.map((p) => {
-        const orderedItem = newOrder.items.find((item) => item.productId === p.id);
-        if (orderedItem) {
-          return {
-            ...p,
-            stock: Math.max(0, p.stock - orderedItem.quantity),
-          };
-        }
-        return p;
-      })
-    );
+    // Update local orders state immediately so admin/UI reflects the new order without extra reads
+    setOrders((prev) => [pendingOrder, ...prev.filter((o) => o.id !== pendingOrder.id)]);
 
     setCartItems([]);
     setIsCheckoutOpen(false);
-    setCompletedOrderForSuccess(newOrder);
+    setCompletedOrderForSuccess(pendingOrder);
 
     if (settings.autoSyncToSheets !== false && settings.googleSheetId) {
       try {
         const token = await getAccessToken();
         if (token) {
-          await appendOrderToSheet(token, settings.googleSheetId, newOrder);
-          await markOrderSyncedInFirestore(newOrder.id);
+          await appendOrderToSheet(token, settings.googleSheetId, pendingOrder);
+          await markOrderSyncedInFirestore(pendingOrder.id);
         }
       } catch (err) {
         console.warn('Auto-sync to Google Sheets deferred/failed:', err);
@@ -491,10 +624,27 @@ export default function App() {
     }
   };
 
-  // Explicit Admin Mutations (Persisted to Cloud Firestore + direct local state sync)
+  // Explicit Admin Mutations (Persisted to Cloud Firestore + automatic stock & catalog bundle sync)
   const handleUpdateOrderStatus = async (orderId: string, status: OrderStatus) => {
-    await updateOrderStatusInFirestore(orderId, status);
-    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
+    const result = await updateOrderStatusInFirestore(orderId, status);
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? { ...o, status: result.status, stockDeducted: result.stockDeducted }
+          : o
+      )
+    );
+
+    if (Object.keys(result.updatedStocks).length > 0) {
+      const nextProducts = productsRef.current.map((p) =>
+        result.updatedStocks[p.id] !== undefined
+          ? { ...p, stock: result.updatedStocks[p.id] }
+          : p
+      );
+      await commitCatalogStateAndBundle(nextProducts);
+    }
+
+    return result;
   };
 
   const handleUpdateOrderTracking = async (orderId: string, trackingNumber: string) => {
@@ -505,24 +655,46 @@ export default function App() {
     );
   };
 
+  const commitCatalogStateAndBundle = async (nextProducts: StoreProduct[], nextSettings?: StoreSettings) => {
+    const sorted = sortCatalogProducts(nextProducts);
+    const activeSettings = nextSettings ?? settingsRef.current;
+    productsRef.current = sorted;
+    setProducts(sorted);
+    writeStorefrontCache(sorted, activeSettings);
+    await syncProductCatalogBundleToFirestore(sorted);
+  };
+
   const handleUpdateProductStock = async (productId: string, newStock: number) => {
     const safeStock = Math.max(0, newStock);
     await updateProductStockInFirestore(productId, safeStock);
-    setProducts((prev) =>
-      prev.map((p) => (p.id === productId ? { ...p, stock: safeStock } : p))
+    const nextProducts = productsRef.current.map((p) =>
+      p.id === productId ? { ...p, stock: safeStock } : p
     );
+    await commitCatalogStateAndBundle(nextProducts);
   };
 
   const handleUpdateProductPrice = async (productId: string, newPrice: number) => {
     const safePrice = Math.max(0, newPrice);
     await updateProductPriceInFirestore(productId, safePrice);
-    setProducts((prev) =>
-      prev.map((p) => (p.id === productId ? { ...p, price: safePrice } : p))
+    const nextProducts = productsRef.current.map((p) =>
+      p.id === productId ? { ...p, price: safePrice } : p
     );
+    await commitCatalogStateAndBundle(nextProducts);
+  };
+
+  const handleToggleProductHidden = async (productId: string, hidden: boolean) => {
+    await updateProductHiddenInFirestore(productId, hidden);
+    const nextProducts = productsRef.current.map((p) =>
+      p.id === productId ? { ...p, hidden } : p
+    );
+    if (hidden) {
+      setCartItems((prev) => prev.filter((item) => item.productId !== productId));
+    }
+    await commitCatalogStateAndBundle(nextProducts);
   };
 
   const handleUpdateProductImage = async (productId: string, newImage: string) => {
-    const target = products.find((p) => p.id === productId);
+    const target = productsRef.current.find((p) => p.id === productId);
     const existingImages = target
       ? Array.isArray(target.images) && target.images.length > 0
         ? target.images
@@ -531,62 +703,62 @@ export default function App() {
         : []
       : undefined;
     const savedImages = await updateProductImageInFirestore(productId, newImage, existingImages);
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.id === productId
-          ? { ...p, image: savedImages[0] || newImage, images: savedImages }
-          : p
-      )
+    const nextProducts = productsRef.current.map((p) =>
+      p.id === productId
+        ? { ...p, image: savedImages[0] || newImage, images: savedImages }
+        : p
     );
+    await commitCatalogStateAndBundle(nextProducts);
   };
 
   const handleUpdateProductImages = async (productId: string, images: string[]) => {
     const savedImages = await updateProductImagesInFirestore(productId, images);
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.id === productId
-          ? {
-              ...p,
-              image: savedImages[0] || p.image,
-              images: savedImages,
-            }
-          : p
-      )
+    const nextProducts = productsRef.current.map((p) =>
+      p.id === productId
+        ? {
+            ...p,
+            image: savedImages[0] || p.image,
+            images: savedImages,
+          }
+        : p
     );
+    await commitCatalogStateAndBundle(nextProducts);
   };
 
   const handleAddProduct = async (newProduct: StoreProduct) => {
     const saved = await saveProductToFirestore(newProduct);
-    setProducts((prev) => {
-      const exists = prev.some((p) => p.id === saved.id);
-      const next = exists ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev];
-      return sortCatalogProducts(next);
-    });
+    const prev = productsRef.current;
+    const exists = prev.some((p) => p.id === saved.id);
+    const nextProducts = exists ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev];
+    await commitCatalogStateAndBundle(nextProducts);
   };
 
   const handleUpdateProduct = async (updatedProduct: StoreProduct) => {
     const saved = await saveProductToFirestore(updatedProduct);
-    setProducts((prev) =>
-      sortCatalogProducts(prev.map((p) => (p.id === saved.id ? saved : p)))
-    );
+    const nextProducts = productsRef.current.map((p) => (p.id === saved.id ? saved : p));
+    await commitCatalogStateAndBundle(nextProducts);
   };
 
   const handleDeleteProduct = async (productId: string) => {
     await deleteProductFromFirestore(productId);
-    setProducts((prev) => prev.filter((p) => p.id !== productId));
+    const nextProducts = productsRef.current.filter((p) => p.id !== productId);
     setCartItems((prev) => prev.filter((item) => item.productId !== productId));
-    if (settings.featuredProductIds?.includes(productId)) {
+    let activeSettings = settingsRef.current;
+    if (activeSettings.featuredProductIds?.includes(productId)) {
       const cleanedSettings: StoreSettings = {
-        ...settings,
-        featuredProductIds: settings.featuredProductIds.filter((id) => id !== productId),
+        ...activeSettings,
+        featuredProductIds: activeSettings.featuredProductIds.filter((id) => id !== productId),
       };
       try {
         const savedSettings = await saveStoreSettingsToFirestore(cleanedSettings);
+        activeSettings = savedSettings;
+        settingsRef.current = savedSettings;
         setSettings(savedSettings);
       } catch (err) {
         console.warn('Could not clean deleted product ID from featuredProductIds:', err);
       }
     }
+    await commitCatalogStateAndBundle(nextProducts, activeSettings);
   };
 
   const handleSaveSettings = async (newSettings: StoreSettings) => {
@@ -595,16 +767,23 @@ export default function App() {
       saveThemeToLocalStorage(saved.storefrontTheme);
       setLocalThemeOverride(saved.storefrontTheme);
     }
+    settingsRef.current = saved;
     setSettings(saved);
+    writeStorefrontCache(productsRef.current, saved);
   };
 
   const handleSwitchTheme = async (nextTheme: StorefrontTheme) => {
     saveThemeToLocalStorage(nextTheme);
     setLocalThemeOverride(nextTheme);
-    setSettings((prev) => ({ ...prev, storefrontTheme: nextTheme }));
+    const optimistic = { ...settingsRef.current, storefrontTheme: nextTheme };
+    settingsRef.current = optimistic;
+    setSettings(optimistic);
+    writeStorefrontCache(productsRef.current, optimistic);
     try {
-      const saved = await saveStoreSettingsToFirestore({ ...settings, storefrontTheme: nextTheme });
+      const saved = await saveStoreSettingsToFirestore({ ...settingsRef.current, storefrontTheme: nextTheme });
+      settingsRef.current = saved;
       setSettings(saved);
+      writeStorefrontCache(productsRef.current, saved);
     } catch (err) {
       console.warn('Theme saved in localStorage; cloud sync skipped or failed:', err);
     }
@@ -620,7 +799,10 @@ export default function App() {
     referralsRef.current = nextReferrals;
     setReferrals(nextReferrals);
     const directory = await syncReferralDirectoryToSettings(nextReferrals);
-    setSettings((prev) => ({ ...prev, referralDirectory: directory }));
+    const updatedSettings = { ...settingsRef.current, referralDirectory: directory };
+    settingsRef.current = updatedSettings;
+    setSettings(updatedSettings);
+    writeStorefrontCache(productsRef.current, updatedSettings);
   };
 
   const handleDeleteReferral = async (referralId: string) => {
@@ -629,7 +811,10 @@ export default function App() {
     referralsRef.current = nextReferrals;
     setReferrals(nextReferrals);
     const directory = await syncReferralDirectoryToSettings(nextReferrals);
-    setSettings((prev) => ({ ...prev, referralDirectory: directory }));
+    const updatedSettings = { ...settingsRef.current, referralDirectory: directory };
+    settingsRef.current = updatedSettings;
+    setSettings(updatedSettings);
+    writeStorefrontCache(productsRef.current, updatedSettings);
   };
 
   // Backup & Explicit Manual Reset
@@ -655,10 +840,14 @@ export default function App() {
     setCloudError(null);
     try {
       const result = await restoreStarterProductsToFirestore();
+      productsRef.current = result.products;
       setProducts(result.products);
+      const nextSettings = result.initializedSettings ?? settingsRef.current;
       if (result.initializedSettings) {
+        settingsRef.current = result.initializedSettings;
         setSettings(result.initializedSettings);
       }
+      writeStorefrontCache(result.products, nextSettings);
       setLastSyncedAt(
         new Date().toLocaleTimeString('zh-MY', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       );
@@ -670,10 +859,13 @@ export default function App() {
 
   const handleResetData = async () => {
     const resetResult = await resetCatalogToDefaultsInFirestore();
+    productsRef.current = resetResult.products;
+    settingsRef.current = resetResult.settings;
     setProducts(resetResult.products);
     setSettings(resetResult.settings);
     setOrders(resetResult.orders);
     setCartItems([]);
+    writeStorefrontCache(resetResult.products, resetResult.settings);
   };
 
   return (
@@ -711,7 +903,7 @@ export default function App() {
       {currentView === 'storefront' ? (
         effectiveTheme === 'luxury_3d' ? (
           <Luxury3dStorefront
-            products={products}
+            products={visibleProducts}
             cartItems={cartItems}
             settings={settings}
             isLoadingProducts={isLoadingCloudData}
@@ -722,7 +914,7 @@ export default function App() {
           />
         ) : effectiveTheme === 'cny_festive' ? (
           <FestiveCnyStorefront
-            products={products}
+            products={visibleProducts}
             cartItems={cartItems}
             settings={settings}
             isLoadingProducts={isLoadingCloudData}
@@ -733,7 +925,7 @@ export default function App() {
           />
         ) : (
           <StorefrontView
-            products={products}
+            products={visibleProducts}
             cartItems={cartItems}
             settings={settings}
             isLoadingProducts={isLoadingCloudData}
@@ -769,6 +961,7 @@ export default function App() {
           onPrintInvoice={(order) => setOrderForInvoicePrint(order)}
           onUpdateProductStock={handleUpdateProductStock}
           onUpdateProductPrice={handleUpdateProductPrice}
+          onToggleProductHidden={handleToggleProductHidden}
           onUpdateProductImage={handleUpdateProductImage}
           onUpdateProductImages={handleUpdateProductImages}
           onUpdateProduct={handleUpdateProduct}
@@ -792,7 +985,7 @@ export default function App() {
         />
       ) : effectiveTheme === 'luxury_3d' ? (
         <Luxury3dStorefront
-          products={products}
+          products={visibleProducts}
           cartItems={cartItems}
           settings={settings}
           isLoadingProducts={isLoadingCloudData}
@@ -803,7 +996,7 @@ export default function App() {
         />
       ) : effectiveTheme === 'cny_festive' ? (
         <FestiveCnyStorefront
-          products={products}
+          products={visibleProducts}
           cartItems={cartItems}
           settings={settings}
           isLoadingProducts={isLoadingCloudData}
@@ -814,7 +1007,7 @@ export default function App() {
         />
       ) : (
         <StorefrontView
-          products={products}
+          products={visibleProducts}
           cartItems={cartItems}
           settings={settings}
           isLoadingProducts={isLoadingCloudData}

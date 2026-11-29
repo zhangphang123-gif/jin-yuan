@@ -481,7 +481,7 @@ export const ReferralManager: React.FC<ReferralManagerProps> = ({
             <span>推廣員 / 代理管理 ＆ 佣金業績統計</span>
           </h2>
           <p className="text-xs text-stone-500 mt-0.5">
-            為合作銷售員或代理生成專屬「推薦網址」與可下載印刷「QR Code」，顧客掃碼下單自動追蹤歸因，零額外資料庫讀取消耗。
+            為合作銷售員或代理生成專屬「推薦網址」與可下載印刷「QR Code」，顧客掃碼後永久記住推薦人（日後回購亦自動計入，除非掃描新代理連結覆蓋），零額外資料庫讀取消耗。
           </p>
         </div>
 

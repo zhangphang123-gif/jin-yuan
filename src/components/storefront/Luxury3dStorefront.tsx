@@ -18,6 +18,12 @@ import {
 } from '../../utils/productImages';
 import { formatDisplayPhone, formatTelHref, formatWhatsAppPhone } from '../../utils/whatsapp';
 import {
+  isPickupOnlyRoastProduct,
+  isRoastPigProduct,
+  isWholeRoastPigVariant,
+  isHalfRoastPigVariant,
+} from '../../utils/deliveryRules';
+import {
   CategoryFilterOption,
   MeatFilterOption,
   ProductSortOption,
@@ -273,6 +279,7 @@ export const Luxury3dStorefront: React.FC<Luxury3dStorefrontProps> = ({
     }
   };
 
+  const showSeasonal = Boolean(settings.showSeasonalSection);
   const storeCategories = resolveStoreCategories(settings);
   const totalItemCount = cartItems.reduce((acc, item) => acc + item.quantity, 0);
   const freeThreshold = settings.freeShippingThreshold || 300;
@@ -287,6 +294,7 @@ export const Luxury3dStorefront: React.FC<Luxury3dStorefrontProps> = ({
     ];
     let insertedShaped = false;
     storeCategories.forEach((cat) => {
+      if (!showSeasonal && cat.id === 'seasonal') return;
       list.push({ id: cat.id, labelZh: cat.labelZh, labelEn: cat.labelEn });
       if (cat.id === 'bakkwa') {
         list.push({ id: 'shaped', labelZh: '造型肉乾', labelEn: 'Shaped Bak Kwa' });
@@ -297,7 +305,7 @@ export const Luxury3dStorefront: React.FC<Luxury3dStorefrontProps> = ({
       list.splice(1, 0, { id: 'shaped', labelZh: '造型肉乾', labelEn: 'Shaped Bak Kwa' });
     }
     return list;
-  }, [storeCategories]);
+  }, [storeCategories, showSeasonal]);
 
   const filteredByCriteria = products.filter((p) =>
     matchesProductFilters(p, selectedMeat, selectedCategory, searchQuery, inStockOnly, selectedShape)
@@ -1078,7 +1086,7 @@ export const Luxury3dStorefront: React.FC<Luxury3dStorefrontProps> = ({
                     { id: 'chicken', label: t('雞肉系列', 'Chicken') },
                     { id: 'duck', label: t('燒鴨燒臘', 'Duck') },
                     { id: 'cookies', label: t('手工年餅', 'Cookies') },
-                    { id: 'seasonal', label: t('節慶限定', 'Seasonal') },
+                    ...(showSeasonal ? [{ id: 'seasonal' as MeatFilterOption, label: t('節慶限定', 'Seasonal') }] : []),
                   ] as { id: MeatFilterOption; label: string }[]
                 ).map((m) => (
                   <button
@@ -1190,7 +1198,16 @@ export const Luxury3dStorefront: React.FC<Luxury3dStorefrontProps> = ({
                 const hasVariants = Boolean(product.variantOptions && product.variantOptions.length > 0);
                 const currentSpec = selectedSpecs[product.id];
                 const currentVariant = selectedVariants[product.id];
-                const currentPrice = currentSpec ? currentSpec.price : product.price;
+                const currentPrice = currentSpec
+                  ? currentSpec.price
+                  : hasSpecs
+                  ? product.specs![0].price
+                  : product.price;
+                const displayUnitWeight = currentSpec
+                  ? currentSpec.spec
+                  : hasSpecs
+                  ? product.specs!.map((s) => s.spec).filter(Boolean).join(' / ')
+                  : product.unitWeight;
                 const isMissingSelection = highlightMissingSpecId === product.id;
                 const needsSelection = (hasSpecs && !currentSpec) || (hasVariants && !currentVariant);
                 const meatLabel = getMeatLabel(inferProductMeatTag(product), lang);
@@ -1223,7 +1240,7 @@ export const Luxury3dStorefront: React.FC<Luxury3dStorefrontProps> = ({
                               {meatLabel}
                             </span>
                             <span className="shrink-0 font-mono tabular-nums text-[#BFA98D]">
-                              {currentSpec ? currentSpec.spec : product.unitWeight}
+                              {displayUnitWeight}
                             </span>
                           </div>
 
@@ -1244,6 +1261,36 @@ export const Luxury3dStorefront: React.FC<Luxury3dStorefrontProps> = ({
                           <p className="text-xs sm:text-sm text-[#D6C7B2] line-clamp-2 leading-relaxed">
                             {lang === 'en' ? product.descriptionEn || product.descriptionZh : product.descriptionZh}
                           </p>
+
+                          {isPickupOnlyRoastProduct(product) && (
+                            <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-950/65 border border-red-400/40 text-[11px] font-bold text-red-200 leading-tight">
+                              <MapPin className="w-3 h-3 shrink-0 text-red-300" />
+                              <span>{t('僅限門市自取 · 無送貨', 'Store Pickup Only · No Delivery')}</span>
+                            </div>
+                          )}
+
+                          {isRoastPigProduct(product) && (
+                            <div
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold leading-tight ${
+                                isWholeRoastPigVariant(currentSpec?.spec)
+                                  ? 'bg-emerald-950/60 border-emerald-400/40 text-emerald-200'
+                                  : 'bg-amber-950/60 border-[#E5B869]/40 text-[#F6DFA9]'
+                              }`}
+                            >
+                              {isWholeRoastPigVariant(currentSpec?.spec) ? (
+                                <Truck className="w-3 h-3 shrink-0 text-emerald-300" />
+                              ) : (
+                                <MapPin className="w-3 h-3 shrink-0 text-[#E5B869]" />
+                              )}
+                              <span>
+                                {isWholeRoastPigVariant(currentSpec?.spec)
+                                  ? t('可門市自取 · 檳城區提供送貨', 'Pickup · Penang Delivery Available')
+                                  : isHalfRoastPigVariant(currentSpec?.spec)
+                                  ? t('半條僅限門市自取（整條檳城可送貨）', 'Half: Pickup Only · Whole: Penang Delivery')
+                                  : t('門市自取 · 整條燒豬檳城可送貨', 'Pickup · Whole Pig Penang Delivery')}
+                              </span>
+                            </div>
+                          )}
 
                           {/* Weight Specification Selector */}
                           {hasSpecs && (
@@ -1403,7 +1450,8 @@ export const Luxury3dStorefront: React.FC<Luxury3dStorefrontProps> = ({
         </div>
       </section>
 
-      {/* SECTION 4: SEASONAL EXCLUSIVES */}
+      {/* SECTION 4: SEASONAL EXCLUSIVES (hidden when tucked away in admin) */}
+      {showSeasonal && (
       <section id="seasonal-specials" className="py-10 sm:py-14 border-t border-[#E5B869]/15">
         <div className="max-w-[1440px] mx-auto px-3 sm:px-8 space-y-6">
           <RevealOnScroll>
@@ -1587,6 +1635,7 @@ export const Luxury3dStorefront: React.FC<Luxury3dStorefrontProps> = ({
           </div>
         </div>
       </section>
+      )}
 
       {/* SECTION 5: DARK LUXURY BOUTIQUE FOOTER */}
       <footer id="luxury-contact" className="bg-[#080504] border-t border-[#E5B869]/20 pt-12 pb-28 sm:pb-12">

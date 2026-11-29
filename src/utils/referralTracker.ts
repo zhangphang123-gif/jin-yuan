@@ -1,13 +1,12 @@
 import { StoreReferral, StoreSettings } from '../types/store';
 
 const STORAGE_KEY = 'jy_referral_tracking_v1';
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const VALID_REF_REGEX = /^[a-zA-Z0-9]{2,32}$/;
 
 export interface StoredReferralData {
   code: string;
   capturedAt: number;
-  expiresAt: number;
+  expiresAt?: number | null;
 }
 
 export function normalizeReferralCode(raw: string | null | undefined): string {
@@ -21,12 +20,11 @@ function parseStoredPayload(raw: string | null): StoredReferralData | null {
   try {
     const parsed = JSON.parse(raw) as Partial<StoredReferralData>;
     const code = normalizeReferralCode(parsed.code);
-    const expiresAt = typeof parsed.expiresAt === 'number' ? parsed.expiresAt : 0;
-    const capturedAt = typeof parsed.capturedAt === 'number' ? parsed.capturedAt : 0;
-    if (!code || expiresAt <= Date.now()) {
+    const capturedAt = typeof parsed.capturedAt === 'number' ? parsed.capturedAt : Date.now();
+    if (!code) {
       return null;
     }
-    return { code, capturedAt, expiresAt };
+    return { code, capturedAt, expiresAt: null };
   } catch {
     return null;
   }
@@ -51,9 +49,9 @@ function persistReferralLocally(payload: StoredReferralData): void {
 }
 
 /**
- * Purely client-side silent tracking:
- * Captures `?ref=xxx` from the current URL on visit/scan and persists it in
- * sessionStorage + 7-day localStorage with ZERO Firestore database reads.
+ * Purely client-side silent permanent tracking:
+ * Captures `?ref=xxx` from the current URL on visit/scan and persists it permanently in
+ * localStorage + sessionStorage with ZERO Firestore database reads (no expiration).
  * Scanning another agent's code later overwrites the active tracking code.
  */
 export function captureReferralFromUrl(): StoredReferralData | null {
@@ -68,7 +66,7 @@ export function captureReferralFromUrl(): StoredReferralData | null {
         const payload: StoredReferralData = {
           code,
           capturedAt: now,
-          expiresAt: now + SEVEN_DAYS_MS,
+          expiresAt: null,
         };
         persistReferralLocally(payload);
         return payload;
@@ -101,8 +99,6 @@ export function getActiveReferralTracking(): StoredReferralData | null {
       }
       return fromLocal;
     }
-    // Remove expired entry if present
-    window.localStorage.removeItem(STORAGE_KEY);
   } catch {
     // Ignore localStorage read errors
   }

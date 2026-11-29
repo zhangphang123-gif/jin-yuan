@@ -51,13 +51,17 @@ export const ProductFilterSidebar: React.FC<ProductFilterSidebarProps> = ({
 }) => {
   const { t } = useLanguage();
 
+  const showSeasonal = Boolean(settings?.showSeasonalSection);
+
   const meatOptions: { id: MeatFilterOption; labelZh: string; labelEn: string; subZh: string; subEn: string; emoji: string }[] = [
     { id: 'all', labelZh: '全部食材', labelEn: 'All Ingredients', subZh: '顯示全館商品', subEn: 'All varieties', emoji: '🏮' },
     { id: 'pork', labelZh: '豬肉嚴選', labelEn: 'Pork', subZh: '肉乾・豬肉鬆・燒肉・臘味', subEn: 'Bak Kwa, Pork Floss, Roast', emoji: '🐷' },
     { id: 'chicken', labelZh: '雞肉嚴選', labelEn: 'Chicken', subZh: '雞肉乾・雞肉鬆・燒雞', subEn: 'Chicken Bak Kwa, Floss', emoji: '🐔' },
     { id: 'duck', labelZh: '鴨肉／燒鴨', labelEn: 'Duck', subZh: '傳統脆皮燒鴨', subEn: 'Roast Duck', emoji: '🦆' },
     { id: 'cookies', labelZh: '年餅小吃', labelEn: 'Cookies', subZh: '杏仁・花生・鳳梨酥・雞絲卷', subEn: 'CNY Cookies & Rolls', emoji: '🍪' },
-    { id: 'seasonal', labelZh: '節慶限定', labelEn: 'Seasonal', subZh: '端午五香肉粽・中秋月餅', subEn: 'Zongzi & Mooncakes', emoji: '🎋' },
+    ...(showSeasonal
+      ? [{ id: 'seasonal' as MeatFilterOption, labelZh: '節慶限定', labelEn: 'Seasonal', subZh: '端午五香肉粽・中秋月餅', subEn: 'Zongzi & Mooncakes', emoji: '🎋' }]
+      : []),
   ];
 
   const categoryOptions = useMemo(() => {
@@ -68,6 +72,7 @@ export const ProductFilterSidebar: React.FC<ProductFilterSidebarProps> = ({
 
     let insertedShaped = false;
     storeCategories.forEach((cat) => {
+      if (!showSeasonal && cat.id === 'seasonal') return;
       list.push({
         id: cat.id,
         labelZh: cat.labelZh,
@@ -95,7 +100,7 @@ export const ProductFilterSidebar: React.FC<ProductFilterSidebarProps> = ({
     }
 
     return list;
-  }, [settings]);
+  }, [settings, showSeasonal]);
 
   const getMeatCount = (meatId: MeatFilterOption) => {
     if (meatId === 'all') return products.length;

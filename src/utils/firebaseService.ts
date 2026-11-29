@@ -18,12 +18,13 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
-  writeBatch
+  writeBatch,
+  runTransaction
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { StoreProduct, StoreOrder, StoreSettings, OrderStatus, StoreReferral } from '../types/store';
+import { StoreProduct, StoreOrder, StoreSettings, OrderStatus, StoreReferral, OrderStockSyncResult } from '../types/store';
 import { INITIAL_PRODUCTS, INITIAL_ORDERS, INITIAL_SETTINGS } from '../data/initialStoreData';
-import { sortCatalogProducts } from './productFilters';
+import { isShapedBakKwa, sortCatalogProducts } from './productFilters';
 
 // Initialize primary Firestore/Admin Firebase App safely (specifically [DEFAULT], isolated from 'sheets-oauth')
 const app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
@@ -141,17 +142,200 @@ export function assertValidImageUrlForFirestore(url: string | undefined | null, 
 }
 
 // ---------------------------------------------------------------------------
-// 1. PRODUCTS (One-time Cloud Firestore Read & Explicit Writes — ZERO onSnapshot)
+// 1. PRODUCTS (Single-Document Catalog Bundle + 5-Min Browser Cache — ZERO onSnapshot)
+//    Reduces per-visitor Firestore reads from ~60 docs down to 1 doc (or 0 within 5 min).
 // ---------------------------------------------------------------------------
 
+const CATALOG_BUNDLE_DOC_ID = 'product_catalog_bundle';
+const STOREFRONT_CACHE_KEY = 'jy_storefront_catalog_cache_v4';
+const STOREFRONT_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+export interface ProductCatalogBundle {
+  version: number;
+  updatedAt: string;
+  count: number;
+  items: StoreProduct[];
+}
+
+export interface CachedStorefrontPayload {
+  products: StoreProduct[];
+  settings: StoreSettings;
+  cachedAt: number;
+  fromBundle?: boolean;
+}
+
+let lastProductFetchUsedBundle = false;
 let inflightProductsFetch: Promise<StoreProduct[]> | null = null;
 
-export async function fetchProductsFromFirestore(): Promise<StoreProduct[]> {
-  if (inflightProductsFetch) {
+export function didLastProductFetchUseBundle(): boolean {
+  return lastProductFetchUsedBundle;
+}
+
+export function readStorefrontCache(): CachedStorefrontPayload | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(STOREFRONT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedStorefrontPayload>;
+    if (
+      !parsed ||
+      typeof parsed.cachedAt !== 'number' ||
+      Date.now() - parsed.cachedAt > STOREFRONT_CACHE_TTL_MS ||
+      !Array.isArray(parsed.products) ||
+      parsed.products.length === 0 ||
+      !parsed.settings
+    ) {
+      return null;
+    }
+    if (parsed.fromBundle) {
+      lastProductFetchUsedBundle = true;
+    }
+    return {
+      products: sortCatalogProducts(parsed.products),
+      settings: {
+        ...INITIAL_SETTINGS,
+        ...parsed.settings,
+      },
+      cachedAt: parsed.cachedAt,
+      fromBundle: Boolean(parsed.fromBundle),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeStorefrontCache(products: StoreProduct[], settings: StoreSettings): void {
+  if (typeof window === 'undefined' || products.length === 0) return;
+  try {
+    const payload: CachedStorefrontPayload = {
+      products: sortCatalogProducts(products),
+      settings,
+      cachedAt: Date.now(),
+      fromBundle: lastProductFetchUsedBundle,
+    };
+    window.localStorage.setItem(STOREFRONT_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or private-mode restrictions
+  }
+}
+
+export function clearStorefrontCache(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(STOREFRONT_CACHE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Keeps a product's base `price` and `unitWeight` strictly synchronized with its `specs`
+ * whenever `specs` are defined, preventing stale display text like "250g / 500g / 1kg" or stale RM prices.
+ */
+export function normalizeProductSpecConsistency(product: StoreProduct): StoreProduct {
+  if (!Array.isArray(product.specs) || product.specs.length === 0) {
+    return product;
+  }
+  const cleanSpecs = product.specs
+    .map((s) => ({
+      spec: String(s.spec || '').trim(),
+      price: Math.max(0, Number(s.price) || 0),
+    }))
+    .filter((s) => s.spec.length > 0);
+
+  if (cleanSpecs.length === 0) {
+    return product;
+  }
+
+  const derivedUnitWeight = cleanSpecs.map((s) => s.spec).join(' / ');
+  const derivedPrice = cleanSpecs[0].price;
+
+  if (
+    product.unitWeight === derivedUnitWeight &&
+    product.price === derivedPrice &&
+    product.hasWeightOptions === true
+  ) {
+    return product;
+  }
+
+  return {
+    ...product,
+    unitWeight: derivedUnitWeight,
+    price: derivedPrice,
+    hasWeightOptions: true,
+    specs: cleanSpecs,
+  };
+}
+
+function buildCatalogBundlePayload(products: StoreProduct[]): ProductCatalogBundle {
+  const sorted = sortCatalogProducts(products).map((rawProd) => {
+    const prod = normalizeProductSpecConsistency(rawProd);
+    return {
+      ...prod,
+      image: isForbiddenLocalImageUrl(prod.image) ? '' : prod.image,
+      images: Array.isArray(prod.images)
+        ? prod.images.filter((u) => u && !isForbiddenLocalImageUrl(u)).slice(0, 5)
+        : undefined,
+    };
+  });
+
+  return sanitizeForFirestore<ProductCatalogBundle>({
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    count: sorted.length,
+    items: sorted,
+  });
+}
+
+/**
+ * Syncs the full product catalog into a single Firestore document (`settings/product_catalog_bundle`)
+ * so storefront visitors read ONLY 1 document instead of scanning every product doc.
+ * Admin-only (silently no-ops for non-admin sessions).
+ */
+export async function syncProductCatalogBundleToFirestore(
+  products: StoreProduct[]
+): Promise<void> {
+  if (!isAllowedAdminUser(auth.currentUser)) {
+    return;
+  }
+  const path = `settings/${CATALOG_BUNDLE_DOC_ID}`;
+  try {
+    const payload = buildCatalogBundlePayload(products);
+    await setDoc(doc(db, 'settings', CATALOG_BUNDLE_DOC_ID), payload);
+    lastProductFetchUsedBundle = true;
+  } catch (err) {
+    console.warn('Could not sync product catalog bundle:', err);
+  }
+}
+
+export async function fetchProductsFromFirestore(options?: {
+  forceCollectionScan?: boolean;
+}): Promise<StoreProduct[]> {
+  const forceCollectionScan = Boolean(options?.forceCollectionScan);
+
+  if (!forceCollectionScan && inflightProductsFetch) {
     return inflightProductsFetch;
   }
 
-  inflightProductsFetch = (async () => {
+  const runFetch = async (): Promise<StoreProduct[]> => {
+    // 1. Fast 1-read path: read single bundled catalog document first
+    if (!forceCollectionScan) {
+      try {
+        const bundleSnap = await getDoc(doc(db, 'settings', CATALOG_BUNDLE_DOC_ID));
+        if (bundleSnap.exists()) {
+          const bundleData = bundleSnap.data() as Partial<ProductCatalogBundle>;
+          if (Array.isArray(bundleData.items) && bundleData.items.length > 0) {
+            lastProductFetchUsedBundle = true;
+            return sortCatalogProducts(bundleData.items);
+          }
+        }
+      } catch (bundleErr) {
+        // Fall back safely to collection scan if bundle doc is unavailable
+        console.warn('Catalog bundle read skipped, falling back to products collection:', bundleErr);
+      }
+    }
+
+    // 2. Fallback / Admin full collection scan
     const path = 'products';
     try {
       const snapshot = await getDocs(collection(db, path));
@@ -159,13 +343,20 @@ export async function fetchProductsFromFirestore(): Promise<StoreProduct[]> {
       snapshot.forEach((docSnap) => {
         items.push(docSnap.data() as StoreProduct);
       });
+      lastProductFetchUsedBundle = false;
       return sortCatalogProducts(items);
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, path);
-    } finally {
-      inflightProductsFetch = null;
     }
-  })();
+  };
+
+  if (forceCollectionScan) {
+    return runFetch();
+  }
+
+  inflightProductsFetch = runFetch().finally(() => {
+    inflightProductsFetch = null;
+  });
 
   return inflightProductsFetch;
 }
@@ -185,12 +376,12 @@ export async function saveProductToFirestore(product: StoreProduct): Promise<Sto
       .filter(Boolean)
       .slice(0, 5);
 
-    const normalizedProduct: StoreProduct = {
+    const normalizedProduct: StoreProduct = normalizeProductSpecConsistency({
       ...product,
       image: cleanMain || cleanImages[0] || '',
       images: cleanImages.length > 0 ? cleanImages : cleanMain ? [cleanMain] : [],
       updatedAt: new Date().toISOString(),
-    };
+    });
 
     const payload = sanitizeForFirestore(normalizedProduct);
     await setDoc(doc(db, 'products', product.id), payload);
@@ -231,6 +422,22 @@ export async function updateProductPriceInFirestore(productId: string, newPrice:
       price: Math.max(0, newPrice),
       updatedAt: new Date().toISOString(),
     });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateProductHiddenInFirestore(productId: string, hidden: boolean): Promise<void> {
+  const path = `products/${productId}`;
+  try {
+    await setDoc(
+      doc(db, 'products', productId),
+      {
+        hidden: Boolean(hidden),
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -362,31 +569,15 @@ export async function createCustomerOrderInFirestore(order: StoreOrder): Promise
 
     const sanitizedOrder = sanitizeForFirestore({
       ...order,
+      stockDeducted: false,
       items: order.items.map((item) => ({
         ...item,
         image: isForbiddenLocalImageUrl(item.image) ? '' : item.image,
       })),
     });
 
-    // Save order to Firestore (allowed for all storefront shoppers)
+    // Save pending order to Firestore (stock is safely deducted when admin confirms the order)
     await setDoc(doc(db, 'orders', order.id), sanitizedOrder);
-
-    // Decrement product stock only when signed-in admin creates an order
-    if (isAllowedAdminUser(auth.currentUser)) {
-      for (const item of order.items) {
-        try {
-          const prodRef = doc(db, 'products', item.productId);
-          const prodSnap = await getDoc(prodRef);
-          if (prodSnap.exists()) {
-            const prodData = prodSnap.data() as StoreProduct;
-            const updatedStock = Math.max(0, prodData.stock - item.quantity);
-            await updateDoc(prodRef, { stock: updatedStock });
-          }
-        } catch (stockErr) {
-          console.warn('Could not decrement stock:', stockErr);
-        }
-      }
-    }
   } catch (err) {
     if (err instanceof Error && err.message.includes('禁止將 Base64')) {
       throw err;
@@ -395,10 +586,81 @@ export async function createCustomerOrderInFirestore(order: StoreOrder): Promise
   }
 }
 
-export async function updateOrderStatusInFirestore(orderId: string, status: OrderStatus): Promise<void> {
+const STOCK_ACTIVE_ORDER_STATUSES: readonly OrderStatus[] = ['confirmed', 'shipped', 'completed'];
+
+export async function updateOrderStatusInFirestore(
+  orderId: string,
+  status: OrderStatus
+): Promise<OrderStockSyncResult> {
   const path = `orders/${orderId}`;
   try {
-    await updateDoc(doc(db, 'orders', orderId), { status });
+    const orderRef = doc(db, 'orders', orderId);
+    const shouldBeDeducted = STOCK_ACTIVE_ORDER_STATUSES.includes(status);
+
+    return await runTransaction(db, async (tx) => {
+      const orderSnap = await tx.get(orderRef);
+      if (!orderSnap.exists()) {
+        throw new Error(`找不到訂單 #${orderId}`);
+      }
+
+      const orderData = orderSnap.data() as StoreOrder;
+      const currentlyDeducted =
+        typeof orderData.stockDeducted === 'boolean'
+          ? orderData.stockDeducted
+          : STOCK_ACTIVE_ORDER_STATUSES.includes(orderData.status);
+
+      const updatedStocks: Record<string, number> = {};
+      let stockAction: 'deducted' | 'restored' | 'none' = 'none';
+      let totalUnitsChanged = 0;
+
+      if (currentlyDeducted !== shouldBeDeducted) {
+        // Aggregate item quantities per productId in case an order has multiple weight specs of the same product
+        const qtyByProductId = new Map<string, number>();
+        for (const item of orderData.items || []) {
+          const qty = Math.max(0, Math.floor(Number(item.quantity) || 0));
+          if (!item.productId || qty <= 0) continue;
+          qtyByProductId.set(item.productId, (qtyByProductId.get(item.productId) || 0) + qty);
+        }
+
+        // Firestore transactions require all reads before any writes
+        const productEntries = Array.from(qtyByProductId.entries());
+        const productSnaps = await Promise.all(
+          productEntries.map(([productId]) => tx.get(doc(db, 'products', productId)))
+        );
+
+        const nowIso = new Date().toISOString();
+        const direction = shouldBeDeducted ? -1 : 1;
+
+        productEntries.forEach(([productId, qty], idx) => {
+          const prodSnap = productSnaps[idx];
+          if (!prodSnap.exists()) return;
+          const prodData = prodSnap.data() as StoreProduct;
+          const currentStock = Math.max(0, Math.floor(Number(prodData.stock) || 0));
+          const nextStock = Math.max(0, currentStock + direction * qty);
+          tx.update(doc(db, 'products', productId), {
+            stock: nextStock,
+            updatedAt: nowIso,
+          });
+          updatedStocks[productId] = nextStock;
+          totalUnitsChanged += qty;
+        });
+
+        stockAction = shouldBeDeducted ? 'deducted' : 'restored';
+      }
+
+      tx.update(orderRef, {
+        status,
+        stockDeducted: shouldBeDeducted,
+      });
+
+      return {
+        status,
+        stockDeducted: shouldBeDeducted,
+        stockAction,
+        updatedStocks,
+        totalUnitsChanged,
+      };
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -437,15 +699,16 @@ export async function markOrderSyncedInFirestore(orderId: string): Promise<void>
 const SETTINGS_DOC_ID = 'store_config';
 let inflightSettingsFetch: Promise<StoreSettings> | null = null;
 
-export async function fetchStoreSettingsFromFirestore(): Promise<StoreSettings> {
-  if (inflightSettingsFetch) {
+export async function fetchStoreSettingsFromFirestore(forceServer = false): Promise<StoreSettings> {
+  if (!forceServer && inflightSettingsFetch) {
     return inflightSettingsFetch;
   }
 
-  inflightSettingsFetch = (async () => {
+  const runFetch = async (): Promise<StoreSettings> => {
     const path = `settings/${SETTINGS_DOC_ID}`;
     try {
-      const snapshot = await getDocFromServer(doc(db, 'settings', SETTINGS_DOC_ID));
+      const docRef = doc(db, 'settings', SETTINGS_DOC_ID);
+      const snapshot = forceServer ? await getDocFromServer(docRef) : await getDoc(docRef);
       if (!snapshot.exists()) {
         return { ...INITIAL_SETTINGS };
       }
@@ -469,10 +732,16 @@ export async function fetchStoreSettingsFromFirestore(): Promise<StoreSettings> 
       };
     } catch (err) {
       handleFirestoreError(err, OperationType.GET, path);
-    } finally {
-      inflightSettingsFetch = null;
     }
-  })();
+  };
+
+  if (forceServer) {
+    return runFetch();
+  }
+
+  inflightSettingsFetch = runFetch().finally(() => {
+    inflightSettingsFetch = null;
+  });
 
   return inflightSettingsFetch;
 }
@@ -506,6 +775,77 @@ export async function saveStoreSettingsToFirestore(
 
 export const NEWLY_ADDED_PRODUCT_IDS = ['jy-floss-pork-90g', 'jy-floss-chicken-90g'] as const;
 
+export const SHAPED_BAKKWA_V38_PRICE = 38;
+export const SHAPED_BAKKWA_V38_WEIGHT = '250g / 500g / 1kg';
+export const SHAPED_BAKKWA_V38_SPECS: { spec: string; price: number }[] = [
+  { spec: '250g', price: 38 },
+  { spec: '500g', price: 76 },
+  { spec: '1kg', price: 152 },
+];
+
+const FLAVOR_BAKKWA_V42_PRICE = 42;
+const FLAVOR_BAKKWA_V42_WEIGHT = '300g / 500g / 1kg';
+const FLAVOR_BAKKWA_V42_SPECS = [
+  { spec: '300g', price: 42 },
+  { spec: '500g', price: 68 },
+  { spec: '1kg', price: 136 },
+];
+
+export function isBlackPepperOrMalaBakKwa(product: StoreProduct): boolean {
+  if (product.id === 'jy-bakkwa-black-pepper' || product.id === 'jy-bakkwa-spicy-mala') {
+    return true;
+  }
+  if (product.category !== 'bakkwa') return false;
+  const text = `${product.nameZh || ''} ${product.nameEn || ''}`.toLowerCase();
+  return (
+    text.includes('黑胡椒') ||
+    text.includes('black pepper') ||
+    text.includes('麻辣') ||
+    text.includes('mala')
+  );
+}
+
+export function applyShapedBakKwaPricingIfNeeded(
+  products: StoreProduct[],
+  settings: StoreSettings
+): StoreProduct[] {
+  if (settings.shapedBakKwaPriceV38Synced || products.length === 0) {
+    return products;
+  }
+  return products.map((prod) =>
+    isShapedBakKwa(prod)
+      ? {
+          ...prod,
+          price: SHAPED_BAKKWA_V38_PRICE,
+          unitWeight: SHAPED_BAKKWA_V38_WEIGHT,
+          hasWeightOptions: true,
+          specs: SHAPED_BAKKWA_V38_SPECS.map((s) => ({ ...s })),
+        }
+      : prod
+  );
+}
+
+export function applyFlavorBakKwaPricingAndNormalize(
+  products: StoreProduct[],
+  settings: StoreSettings
+): StoreProduct[] {
+  if (products.length === 0) return products;
+
+  return products.map((prod) => {
+    let nextProd = prod;
+    if (!settings.flavorBakKwaPriceV42Synced && isBlackPepperOrMalaBakKwa(prod)) {
+      nextProd = {
+        ...prod,
+        price: FLAVOR_BAKKWA_V42_PRICE,
+        unitWeight: FLAVOR_BAKKWA_V42_WEIGHT,
+        hasWeightOptions: true,
+        specs: FLAVOR_BAKKWA_V42_SPECS.map((s) => ({ ...s })),
+      };
+    }
+    return normalizeProductSpecConsistency(nextProd);
+  });
+}
+
 export function mergePendingNewReleaseProducts(
   cloudProducts: StoreProduct[],
   cloudSettings: StoreSettings
@@ -521,8 +861,170 @@ export function mergePendingNewReleaseProducts(
       !syncedSet.has(p.id)
   );
 
-  if (pendingAdd.length === 0) return cloudProducts;
-  return sortCatalogProducts([...cloudProducts, ...pendingAdd]);
+  const combined = pendingAdd.length > 0 ? [...cloudProducts, ...pendingAdd] : cloudProducts;
+  const withShapedPricing = applyShapedBakKwaPricingIfNeeded(combined, cloudSettings);
+  const withFlavorAndNormalized = applyFlavorBakKwaPricingAndNormalize(withShapedPricing, cloudSettings);
+  return sortCatalogProducts(withFlavorAndNormalized);
+}
+
+export async function autoSyncFlavorBakKwaAndNormalizeIfNeeded(
+  currentProducts: StoreProduct[],
+  currentSettings: StoreSettings
+): Promise<{
+  updatedCount: number;
+  products: StoreProduct[];
+  settings: StoreSettings;
+} | null> {
+  if (
+    !isAllowedAdminUser(auth.currentUser) ||
+    currentProducts.length === 0 ||
+    currentSettings.flavorBakKwaPriceV42Synced
+  ) {
+    return null;
+  }
+
+  // Read live products directly from collection so we fix any stale Firestore unitWeight/price fields accurately
+  const snapshot = await getDocs(collection(db, 'products'));
+  const liveProducts: StoreProduct[] = [];
+  snapshot.forEach((d) => liveProducts.push(d.data() as StoreProduct));
+  const sourceProducts = liveProducts.length > 0 ? liveProducts : currentProducts;
+
+  const batch = writeBatch(db);
+  const nowIso = new Date().toISOString();
+  let updatedCount = 0;
+
+  const nextProducts = sourceProducts.map((prod) => {
+    const isTargetFlavor = isBlackPepperOrMalaBakKwa(prod);
+    const candidate: StoreProduct = isTargetFlavor
+      ? {
+          ...prod,
+          price: FLAVOR_BAKKWA_V42_PRICE,
+          unitWeight: FLAVOR_BAKKWA_V42_WEIGHT,
+          hasWeightOptions: true,
+          specs: FLAVOR_BAKKWA_V42_SPECS.map((s) => ({ ...s })),
+        }
+      : prod;
+
+    const normalized = normalizeProductSpecConsistency(candidate);
+    const didChange =
+      isTargetFlavor ||
+      normalized.unitWeight !== prod.unitWeight ||
+      normalized.price !== prod.price;
+
+    if (!didChange) return prod;
+
+    updatedCount += 1;
+    const updatedProd: StoreProduct = {
+      ...normalized,
+      updatedAt: nowIso,
+    };
+    batch.set(
+      doc(db, 'products', prod.id),
+      sanitizeForFirestore({
+        price: updatedProd.price,
+        unitWeight: updatedProd.unitWeight,
+        hasWeightOptions: updatedProd.hasWeightOptions,
+        specs: updatedProd.specs,
+        updatedAt: nowIso,
+      }),
+      { merge: true }
+    );
+    return updatedProd;
+  });
+
+  const sortedNextProducts = sortCatalogProducts(nextProducts);
+  const nextSettings = sanitizeForFirestore<StoreSettings>({
+    ...currentSettings,
+    flavorBakKwaPriceV42Synced: true,
+  });
+
+  batch.set(
+    doc(db, 'settings', SETTINGS_DOC_ID),
+    { flavorBakKwaPriceV42Synced: true },
+    { merge: true }
+  );
+  batch.set(
+    doc(db, 'settings', CATALOG_BUNDLE_DOC_ID),
+    buildCatalogBundlePayload(sortedNextProducts)
+  );
+  await batch.commit();
+  lastProductFetchUsedBundle = true;
+
+  return {
+    updatedCount,
+    products: sortedNextProducts,
+    settings: nextSettings,
+  };
+}
+
+export async function autoSyncShapedBakKwaPricingIfNeeded(
+  currentProducts: StoreProduct[],
+  currentSettings: StoreSettings
+): Promise<{
+  updatedCount: number;
+  products: StoreProduct[];
+  settings: StoreSettings;
+} | null> {
+  if (
+    !isAllowedAdminUser(auth.currentUser) ||
+    currentProducts.length === 0 ||
+    currentSettings.shapedBakKwaPriceV38Synced
+  ) {
+    return null;
+  }
+
+  const batch = writeBatch(db);
+  const nowIso = new Date().toISOString();
+  let updatedCount = 0;
+
+  const nextProducts = currentProducts.map((prod) => {
+    if (!isShapedBakKwa(prod)) return prod;
+    updatedCount += 1;
+    const updatedProd: StoreProduct = {
+      ...prod,
+      price: SHAPED_BAKKWA_V38_PRICE,
+      unitWeight: SHAPED_BAKKWA_V38_WEIGHT,
+      hasWeightOptions: true,
+      specs: SHAPED_BAKKWA_V38_SPECS.map((s) => ({ ...s })),
+      updatedAt: nowIso,
+    };
+    batch.set(
+      doc(db, 'products', prod.id),
+      sanitizeForFirestore({
+        price: updatedProd.price,
+        unitWeight: updatedProd.unitWeight,
+        hasWeightOptions: true,
+        specs: updatedProd.specs,
+        updatedAt: nowIso,
+      }),
+      { merge: true }
+    );
+    return updatedProd;
+  });
+
+  const sortedNextProducts = sortCatalogProducts(nextProducts);
+  const nextSettings = sanitizeForFirestore<StoreSettings>({
+    ...currentSettings,
+    shapedBakKwaPriceV38Synced: true,
+  });
+
+  batch.set(
+    doc(db, 'settings', SETTINGS_DOC_ID),
+    { shapedBakKwaPriceV38Synced: true },
+    { merge: true }
+  );
+  batch.set(
+    doc(db, 'settings', CATALOG_BUNDLE_DOC_ID),
+    buildCatalogBundlePayload(sortedNextProducts)
+  );
+  await batch.commit();
+  lastProductFetchUsedBundle = true;
+
+  return {
+    updatedCount,
+    products: sortedNextProducts,
+    settings: nextSettings,
+  };
 }
 
 export async function autoSyncNewReleaseProductsIfNeeded(
@@ -586,12 +1088,15 @@ export async function autoSyncNewReleaseProductsIfNeeded(
     autoSyncedProductIds: nextSyncedIds,
   });
 
+  const sortedNextProducts = sortCatalogProducts(Array.from(existingMap.values()));
   batch.set(doc(db, 'settings', SETTINGS_DOC_ID), { autoSyncedProductIds: nextSyncedIds }, { merge: true });
+  batch.set(doc(db, 'settings', CATALOG_BUNDLE_DOC_ID), buildCatalogBundlePayload(sortedNextProducts));
   await batch.commit();
+  lastProductFetchUsedBundle = true;
 
   return {
     addedCount: productsToInsert.length,
-    products: sortCatalogProducts(Array.from(existingMap.values())),
+    products: sortedNextProducts,
     settings: nextSettings,
   };
 }
@@ -648,6 +1153,8 @@ export async function restoreStarterProductsToFirestore(): Promise<{
       initializedSettings = sanitizeForFirestore({
         ...INITIAL_SETTINGS,
         autoSyncedProductIds: [...NEWLY_ADDED_PRODUCT_IDS],
+        shapedBakKwaPriceV38Synced: true,
+        flavorBakKwaPriceV42Synced: true,
       });
       batch.set(doc(db, 'settings', SETTINGS_DOC_ID), initializedSettings);
     } else {
@@ -662,13 +1169,14 @@ export async function restoreStarterProductsToFirestore(): Promise<{
       );
     }
 
-    if (addedCount > 0 || shouldInitSettings) {
-      await batch.commit();
-    }
+    const sortedAllProducts = sortCatalogProducts(Array.from(existingMap.values()));
+    batch.set(doc(db, 'settings', CATALOG_BUNDLE_DOC_ID), buildCatalogBundlePayload(sortedAllProducts));
+    await batch.commit();
+    lastProductFetchUsedBundle = true;
 
     return {
       addedCount,
-      products: sortCatalogProducts(Array.from(existingMap.values())),
+      products: sortedAllProducts,
       initializedSettings,
     };
   } catch (err) {
@@ -692,12 +1200,19 @@ export async function resetCatalogToDefaultsInFirestore(): Promise<{
   for (const p of INITIAL_PRODUCTS) {
     savedProducts.push(await saveProductToFirestore(p));
   }
-  const savedSettings = await saveStoreSettingsToFirestore(INITIAL_SETTINGS);
+  const sortedProducts = sortCatalogProducts(savedProducts);
+  await syncProductCatalogBundleToFirestore(sortedProducts);
+  const savedSettings = await saveStoreSettingsToFirestore({
+    ...INITIAL_SETTINGS,
+    autoSyncedProductIds: [...NEWLY_ADDED_PRODUCT_IDS],
+    shapedBakKwaPriceV38Synced: true,
+    flavorBakKwaPriceV42Synced: true,
+  });
   for (const o of INITIAL_ORDERS) {
     await createCustomerOrderInFirestore(o);
   }
   return {
-    products: sortCatalogProducts(savedProducts),
+    products: sortedProducts,
     settings: savedSettings,
     orders: INITIAL_ORDERS,
   };

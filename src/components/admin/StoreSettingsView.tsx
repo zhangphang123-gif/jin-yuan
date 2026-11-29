@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { StoreSettings } from '../../types/store';
 import { saveThemeToLocalStorage } from '../../utils/themeStorage';
-import { Save, Download, RotateCcw, Check, MessageCircle, DollarSign, Building, Image as ImageIcon, Upload, Cloud } from 'lucide-react';
+import { Save, Download, RotateCcw, Check, MessageCircle, DollarSign, Building, Image as ImageIcon, Upload, Cloud, Eye, EyeOff, Calendar } from 'lucide-react';
 
 interface StoreSettingsViewProps {
   settings: StoreSettings;
-  onSaveSettings: (settings: StoreSettings) => void;
+  onSaveSettings: (settings: StoreSettings) => Promise<void> | void;
   onExportData: () => void;
   onResetData: () => void;
 }
@@ -26,6 +26,7 @@ export const StoreSettingsView: React.FC<StoreSettingsViewProps> = ({
   const [formData, setFormData] = useState<StoreSettings>({ ...settings });
   const dirtyImageKeysRef = useRef<Record<string, boolean>>({});
   const [isSaving, setIsSaving] = useState(false);
+  const [isTogglingSeasonal, setIsTogglingSeasonal] = useState(false);
   const [isUploadingAsset, setIsUploadingAsset] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState(false);
@@ -59,6 +60,28 @@ export const StoreSettingsView: React.FC<StoreSettingsViewProps> = ({
       setSaveError(err instanceof Error ? err.message : '儲存店鋪設定失敗，請重試。');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleToggleSeasonalSection = async () => {
+    const nextShow = !Boolean(formData.showSeasonalSection);
+    setIsTogglingSeasonal(true);
+    setSaveError(null);
+    const updatedSettings: StoreSettings = {
+      ...settings,
+      ...formData,
+      showSeasonalSection: nextShow,
+    };
+    setFormData(updatedSettings);
+    try {
+      await onSaveSettings(updatedSettings);
+      setSavedToast(true);
+      setTimeout(() => setSavedToast(false), 2500);
+    } catch (err) {
+      setFormData((prev) => ({ ...prev, showSeasonalSection: !nextShow }));
+      setSaveError(err instanceof Error ? err.message : '更新節慶限定系列顯示狀態失敗，請重試。');
+    } finally {
+      setIsTogglingSeasonal(false);
     }
   };
 
@@ -305,6 +328,61 @@ export const StoreSettingsView: React.FC<StoreSettingsViewProps> = ({
                 <span className="w-5 h-5 rounded-full bg-[#FBF7F0] border border-stone-300" title="暖白宣紙" />
                 <span className="text-[11px] font-mono text-stone-500 ml-auto">FESTIVE UI</span>
               </div>
+            </button>
+          </div>
+        </div>
+
+        {/* Seasonal Limited Series Showcase Master Toggle (Zongzi & Mooncakes) */}
+        <div
+          className={`p-6 rounded-xl border space-y-4 shadow-2xs transition ${
+            formData.showSeasonalSection
+              ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-300/90 dark:border-emerald-800/70'
+              : 'bg-white dark:bg-stone-900 border-amber-300/80 dark:border-amber-800/60'
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center flex-wrap gap-2">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-stone-800 dark:text-stone-200 flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-red-800 dark:text-amber-400 shrink-0" />
+                  <span>🎋 節慶限定系列前台顯示開關（端午肉粽・中秋月餅）</span>
+                </h3>
+                <span
+                  className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold ${
+                    formData.showSeasonalSection
+                      ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300'
+                  }`}
+                >
+                  {formData.showSeasonalSection ? '目前狀態：節慶開放中（前台顯示）' : '目前狀態：已收起（前台隱藏）'}
+                </span>
+              </div>
+              <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+                平時可先收起節慶限定專區與商品（端午五香肉粽、中秋傳統月餅），到了端午節或中秋節前夕再一鍵開啟放出來，無須刪除商品，點一下立即生效！
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={isTogglingSeasonal}
+              onClick={handleToggleSeasonalSection}
+              className={`shrink-0 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition cursor-pointer shadow-xs disabled:opacity-60 ${
+                formData.showSeasonalSection
+                  ? 'bg-stone-800 hover:bg-stone-900 text-amber-200 border border-stone-700'
+                  : 'bg-red-900 hover:bg-red-800 text-amber-100 border border-amber-400/50'
+              }`}
+            >
+              {formData.showSeasonalSection ? (
+                <>
+                  <EyeOff className="w-4 h-4" />
+                  <span>{isTogglingSeasonal ? '處理中...' : '收起節慶限定系列'}</span>
+                </>
+              ) : (
+                <>
+                  <Eye className="w-4 h-4" />
+                  <span>{isTogglingSeasonal ? '處理中...' : '立即開放顯示節慶限定系列'}</span>
+                </>
+              )}
             </button>
           </div>
         </div>

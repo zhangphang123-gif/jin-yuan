@@ -181,6 +181,12 @@ export const StoreNavbar: React.FC<StoreNavbarProps> = ({
   const [hoveredKey, setHoveredKey] = useState<NavKey | null>(null);
   const [mobilePreviewKey, setMobilePreviewKey] = useState<NavKey>('bakkwa');
 
+  const showSeasonal = Boolean(settings.showSeasonalSection);
+  const visibleNavSections = useMemo(
+    () => (showSeasonal ? NAV_SECTIONS : NAV_SECTIONS.filter((item) => item.key !== 'seasonal')),
+    [showSeasonal]
+  );
+
   const totalItemCount = cartItems.reduce((acc, item) => acc + item.quantity, 0);
   const subtotal = cartItems.reduce(
     (acc, item) =>
@@ -494,7 +500,7 @@ export const StoreNavbar: React.FC<StoreNavbarProps> = ({
           className="hidden xl:flex items-center gap-5 text-[13.5px] font-serif-brand font-bold text-stone-800 dark:text-stone-200"
           aria-label={t('主導覽列', 'Main Navigation')}
         >
-          {NAV_SECTIONS.map((item) => {
+          {visibleNavSections.map((item) => {
             const isHovered = hoveredKey === item.key;
             const isStory = item.key === 'story';
             const isSeasonal = item.key === 'seasonal';
@@ -664,7 +670,7 @@ export const StoreNavbar: React.FC<StoreNavbarProps> = ({
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2 text-xs font-serif-brand font-bold">
-              {NAV_SECTIONS.map((item) => {
+              {visibleNavSections.map((item) => {
                 const isSelected = mobilePreviewKey === item.key;
                 return (
                   <button

@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { StoreOrder, StoreProduct, StoreSettings, OrderStatus, ImageAsset, StorefrontTheme, StoreReferral } from '../../types/store';
+import { StoreOrder, StoreProduct, StoreSettings, OrderStatus, OrderStockSyncResult, ImageAsset, StorefrontTheme, StoreReferral } from '../../types/store';
 import { OrdersTable } from './OrdersTable';
 import { ProductManager } from './ProductManager';
 import { CustomerList } from './CustomerList';
@@ -59,11 +59,12 @@ interface AdminDashboardProps {
   onRestoreStarterProducts?: () => Promise<{ addedCount: number; totalCount: number }>;
   onAdminLogout?: () => void;
   onSwitchToStorefront: () => void;
-  onUpdateOrderStatus: (orderId: string, status: OrderStatus) => void;
+  onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<OrderStockSyncResult | void> | void;
   onUpdateOrderTracking?: (orderId: string, trackingNumber: string) => Promise<void> | void;
   onPrintInvoice: (order: StoreOrder) => void;
   onUpdateProductStock: (productId: string, newStock: number) => Promise<void> | void;
   onUpdateProductPrice: (productId: string, newPrice: number) => Promise<void> | void;
+  onToggleProductHidden?: (productId: string, hidden: boolean) => Promise<void> | void;
   onUpdateProductImage: (productId: string, newImage: string) => Promise<void> | void;
   onUpdateProductImages?: (productId: string, images: string[]) => Promise<void> | void;
   onUpdateProduct?: (product: StoreProduct) => Promise<void> | void;
@@ -114,6 +115,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onPrintInvoice,
   onUpdateProductStock,
   onUpdateProductPrice,
+  onToggleProductHidden,
   onUpdateProductImage,
   onUpdateProductImages,
   onUpdateProduct,
@@ -1027,6 +1029,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onSaveSettings={onSaveSettings}
               onUpdateProductStock={onUpdateProductStock}
               onUpdateProductPrice={onUpdateProductPrice}
+              onToggleProductHidden={onToggleProductHidden}
               onUpdateProductImage={onUpdateProductImage}
               onUpdateProductImages={onUpdateProductImages}
               onUpdateProduct={onUpdateProduct}

@@ -1,19 +1,25 @@
 import { StoreOrder, StoreSettings } from '../types/store';
+import { orderContainsWholeRoastPig } from './deliveryRules';
 
 export function formatWhatsAppOrderMessage(
   order: StoreOrder,
   settings: StoreSettings,
   lang: 'zh' | 'en' = 'zh'
 ): string {
+  const isWholePigOrder = orderContainsWholeRoastPig(order.items);
   const deliveryMethodLabels: Record<string, string> =
     lang === 'en'
       ? {
-          express_delivery: 'Express Delivery (Malaysia-wide)',
+          express_delivery: isWholePigOrder
+            ? 'Penang Delivery Only (Whole Roast Pig)'
+            : 'Express Delivery (Malaysia-wide)',
           store_pickup: 'Store Pickup (Chai Leng Park)',
           self_collection: 'Collection Point',
         }
       : {
-          express_delivery: '快遞宅配到府 (Express Delivery)',
+          express_delivery: isWholePigOrder
+            ? '檳城區送貨 (Penang Delivery · 整條燒豬)'
+            : '快遞宅配到府 (Express Delivery)',
           store_pickup: '門市自取 (Store Pickup)',
           self_collection: '自提點取貨 (Collection Point)',
         };
@@ -54,6 +60,22 @@ export function formatWhatsAppOrderMessage(
     ? `🤝 *推薦人:* ${referrerDisplayName} (${order.referralCode})\n`
     : '';
 
+  const shippingLabelEn =
+    order.customer.deliveryMethod === 'store_pickup'
+      ? 'Free (Store Pickup)'
+      : order.shippingFee === 0
+      ? 'Free Shipping'
+      : `RM ${order.shippingFee}`;
+
+  const shippingLabelZh =
+    order.customer.deliveryMethod === 'store_pickup'
+      ? '門市自取免運 (RM 0)'
+      : order.shippingFee === 0
+      ? isWholePigOrder
+        ? '檳城送貨免運 (Free)'
+        : '全馬免運 (Free Shipping)'
+      : `RM ${order.shippingFee}`;
+
   if (lang === 'en') {
     return `🥓 *【${settings.storeName}】New Order Notification*
 _${settings.storeSubname}_
@@ -71,7 +93,7 @@ ${order.customer.notes ? `📝 *Notes:* ${order.customer.notes}\n` : ''}--------
 ${itemsList}
 --------------------------------
 💵 *Subtotal:* RM ${order.subtotal}
-🚚 *Shipping:* ${order.shippingFee === 0 ? 'Free Shipping' : `RM ${order.shippingFee}`}
+🚚 *Shipping:* ${shippingLabelEn}
 ${order.appliedPromoCode ? `🎟️ *Promo Code:* ${order.appliedPromoCode}\n` : ''}${order.discount > 0 ? `🏷️ *Discount:* -RM ${order.discount}\n` : ''}${order.freeGiftName ? `🎁 *Free Gift:* ${order.freeGiftName}\n` : ''}💰 *Total Paid:* *RM ${order.total}*
 --------------------------------
 Thank you for supporting ${settings.storeName}! Madam Heng will verify your payment receipt and arrange fresh charcoal-grilled dispatch shortly.${receiptFooterSection}`;
@@ -93,7 +115,7 @@ ${order.customer.notes ? `📝 *訂單備註:* ${order.customer.notes}\n` : ''}-
 ${itemsList}
 --------------------------------
 💵 *商品小計:* RM ${order.subtotal}
-🚚 *快遞運費:* ${order.shippingFee === 0 ? '全馬免運 (Free Shipping)' : `RM ${order.shippingFee}`}
+🚚 *運費:* ${shippingLabelZh}
 ${order.appliedPromoCode ? `🎟️ *使用優惠碼:* ${order.appliedPromoCode}\n` : ''}${order.discount > 0 ? `🏷️ *折扣優惠:* -RM ${order.discount}\n` : ''}${order.freeGiftName ? `🎁 *隨單贈品:* ${order.freeGiftName}\n` : ''}💰 *實付總額:* *RM ${order.total}*
 --------------------------------
 謝謝您的支持！老闆娘王銮娇將盡快核對您的付款截圖並安排新鮮炭烤出貨。如有任何問題請直接回覆此 WhatsApp！${receiptFooterSection}`;

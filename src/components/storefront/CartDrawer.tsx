@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { CartItem, PromoCode, StoreSettings } from '../../types/store';
 import { DEFAULT_PROMO_CODES } from '../../data/initialStoreData';
 import { useLanguage } from '../../context/LanguageContext';
-import { X, Trash2, ArrowRight, ShieldCheck, Tag, ShoppingBag, Gift, Truck, Check } from 'lucide-react';
+import { analyzeCartDelivery, getCartItemDeliveryPolicy } from '../../utils/deliveryRules';
+import { X, Trash2, ArrowRight, ShieldCheck, Tag, ShoppingBag, Gift, Truck, Check, MapPin, AlertTriangle } from 'lucide-react';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -69,9 +70,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
   }
 
+  const deliveryAnalysis = analyzeCartDelivery(cartItems);
+  const isPickupOnlyCart = deliveryAnalysis.mode === 'pickup_only';
+  const isPenangDeliveryCart = deliveryAnalysis.mode === 'penang_only_or_pickup';
+
   const freeShippingThreshold = settings.freeShippingThreshold || 300;
   const remainingForFreeShipping = Math.max(0, freeShippingThreshold - subtotal);
-  const isFreeShipping = remainingForFreeShipping === 0 || promoFreeShipping;
+  const isFreeShipping = remainingForFreeShipping === 0 || promoFreeShipping || isPickupOnlyCart;
   const shippingFee = subtotal === 0 || isFreeShipping ? 0 : settings.defaultShippingFee;
   const total = Math.max(0, subtotal - discountAmount + shippingFee);
 
@@ -158,9 +163,51 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             </button>
           </div>
 
-          {/* Free Shipping & Gift Progress Bar */}
-          <div className="px-5 sm:px-6 py-3.5 bg-amber-50/90 dark:bg-amber-950/40 border-b border-amber-200/70 dark:border-amber-800/40 text-xs space-y-2">
-            {isFreeShipping ? (
+          {/* Delivery Policy / Free Shipping & Gift Progress Bar */}
+          <div
+            className={`px-5 sm:px-6 py-3.5 border-b text-xs space-y-2 ${
+              isPickupOnlyCart
+                ? 'bg-red-50/95 dark:bg-red-950/45 border-red-200 dark:border-red-900/60'
+                : 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-200/70 dark:border-amber-800/40'
+            }`}
+          >
+            {isPickupOnlyCart ? (
+              <div className="flex items-start gap-2.5 text-red-900 dark:text-red-200">
+                <AlertTriangle className="w-5 h-5 text-red-700 dark:text-red-400 shrink-0 mt-0.5" />
+                <div className="space-y-1 leading-relaxed">
+                  <p className="font-bold">
+                    {t(
+                      '⚠️ 此購物車含僅限自取燒臘，【只限門市自取，沒有送貨】！',
+                      '⚠️ Cart contains pickup-only roast items — Store Pickup Only (No Delivery)!'
+                    )}
+                  </p>
+                  <p className="text-[11px] text-red-800/90 dark:text-red-300/90">
+                    {t(
+                      `自取商品：${deliveryAnalysis.pickupOnlyItemNames.join('、')}。自取免運費 RM 0；若其他商品需要全馬送貨，請先移除自取燒臘分開下單。（一整條燒豬在檳城區可送貨）`,
+                      `Pickup-only items: ${deliveryAnalysis.pickupOnlyItemNamesEn.join(', ')}. Store pickup is RM 0. Remove pickup-only items to order courier delivery for other goods. (Whole Roast Pig has Penang delivery)`
+                    )}
+                  </p>
+                </div>
+              </div>
+            ) : isPenangDeliveryCart ? (
+              <div className="flex items-start gap-2.5 text-amber-950 dark:text-amber-200">
+                <Truck className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="space-y-0.5 leading-relaxed">
+                  <p className="font-bold">
+                    {t(
+                      '🍖 購物車含【一整條燒豬】：支援門市自取或【檳城區送貨】',
+                      '🍖 Cart includes Whole Roast Pig: Store Pickup or Penang Delivery Only'
+                    )}
+                  </p>
+                  <p className="text-[11px] opacity-90">
+                    {t(
+                      '僅限檳城地區（檳島／威省）送貨，外州恕不郵寄。',
+                      'Delivery is available within Penang only; out-of-state courier is not available.'
+                    )}
+                  </p>
+                </div>
+              </div>
+            ) : isFreeShipping ? (
               <p className="text-amber-950 dark:text-amber-200 font-bold flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>
@@ -232,6 +279,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 const itemPrice = itemPriceHelper(item);
                 const itemWeight = item.weightVariant || item.product.unitWeight;
                 const displayName = lang === 'en' ? item.product.nameEn : item.product.nameZh;
+                const itemPolicy = getCartItemDeliveryPolicy(item);
 
                 return (
                   <div
@@ -249,13 +297,27 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100 truncate">
                         {displayName}
                       </h4>
-                      <p className="text-xs text-stone-500 font-mono mt-0.5 font-medium flex items-center gap-1.5">
+                      <p className="text-xs text-stone-500 font-mono mt-0.5 font-medium flex items-center gap-1.5 flex-wrap">
                         <span className="font-bold text-red-700 dark:text-red-400">RM {itemPrice}</span>
                         <span>/</span>
                         <span className="px-1.5 py-0.5 bg-stone-100 dark:bg-stone-800 rounded font-semibold text-stone-700 dark:text-stone-300">
                           {itemWeight}
                         </span>
                       </p>
+
+                      {itemPolicy === 'pickup_only' && (
+                        <div className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300 text-[10px] font-bold border border-red-200/80 dark:border-red-900">
+                          <MapPin className="w-3 h-3 shrink-0" />
+                          <span>{t('僅限門市自取 · 無送貨', 'Store Pickup Only · No Delivery')}</span>
+                        </div>
+                      )}
+
+                      {itemPolicy === 'penang_delivery_or_pickup' && (
+                        <div className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 text-[10px] font-bold border border-amber-200/80 dark:border-amber-900">
+                          <Truck className="w-3 h-3 shrink-0" />
+                          <span>{t('門市自取 / 檳城區送貨', 'Pickup / Penang Delivery')}</span>
+                        </div>
+                      )}
 
                       <div className="flex items-center gap-2 mt-2">
                         <div className="flex items-center border border-stone-300 dark:border-stone-700 rounded-lg bg-white dark:bg-stone-900">
@@ -380,8 +442,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 )}
                 <div className="flex justify-between">
                   <span className="flex items-center gap-1">
-                    {t('快遞運費 (西馬 / 東馬)', 'Delivery Fee')}
-                    {promoFreeShipping && promoMeetsMin && (
+                    {isPickupOnlyCart
+                      ? t('配送方式（僅限門市自取）', 'Delivery (Store Pickup Only)')
+                      : isPenangDeliveryCart
+                      ? t('運費（門市自取 / 檳城區送貨）', 'Delivery (Pickup / Penang Only)')
+                      : t('快遞運費 (西馬 / 東馬)', 'Delivery Fee')}
+                    {!isPickupOnlyCart && promoFreeShipping && promoMeetsMin && (
                       <span className="text-[10px] bg-blue-100 text-blue-800 px-1.5 rounded font-bold flex items-center gap-0.5">
                         <Truck className="w-2.5 h-2.5" />
                         {t('免運碼', 'Promo')}
@@ -389,7 +455,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     )}
                   </span>
                   <span className="font-mono text-stone-900 dark:text-stone-100">
-                    {shippingFee === 0 ? t('免費 Free', 'Free') : `RM ${shippingFee}`}
+                    {isPickupOnlyCart
+                      ? t('自取免運 (RM 0)', 'Pickup Free (RM 0)')
+                      : shippingFee === 0
+                      ? t('免費 Free', 'Free')
+                      : `RM ${shippingFee}`}
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-sm font-bold text-stone-900 dark:text-stone-100 pt-2 border-t border-stone-200 dark:border-stone-800">
@@ -399,6 +469,31 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </span>
                 </div>
               </div>
+
+              {/* Pre-Checkout Roast Delivery Reminder */}
+              {isPickupOnlyCart && (
+                <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-[11px] font-bold text-red-800 dark:text-red-200 flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0" />
+                  <span>
+                    {t(
+                      '提醒：本單含自取燒臘，結帳僅限門市自取，沒有送貨服務。',
+                      'Note: Pickup-only roast item(s) in cart — checkout is Store Pickup Only.'
+                    )}
+                  </span>
+                </div>
+              )}
+
+              {isPenangDeliveryCart && (
+                <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900 text-[11px] font-bold text-amber-950 dark:text-amber-200 flex items-center gap-1.5">
+                  <Truck className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <span>
+                    {t(
+                      '提醒：一整條燒豬僅支援門市自取或檳城區送貨（外州不送）。',
+                      'Note: Whole Roast Pig supports Store Pickup or Penang Delivery only.'
+                    )}
+                  </span>
+                </div>
+              )}
 
               {/* Checkout Button */}
               <button
@@ -412,7 +507,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 }
                 className="w-full py-3 px-4 text-xs font-semibold text-white bg-red-800 hover:bg-red-900 dark:bg-red-700 dark:hover:bg-red-600 rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-98"
               >
-                <span>{t('前往結帳並上傳付款截圖', 'Proceed to Checkout & QR Payment')}</span>
+                <span>
+                  {isPickupOnlyCart
+                    ? t('前往結帳（僅限門市自取）', 'Checkout (Store Pickup Only)')
+                    : t('前往結帳並上傳付款截圖', 'Proceed to Checkout & QR Payment')}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 

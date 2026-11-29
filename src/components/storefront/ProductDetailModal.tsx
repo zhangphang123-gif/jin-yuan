@@ -2,7 +2,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import { CategoryDefinition, StoreProduct } from '../../types/store';
 import { getProductImages } from '../../utils/productImages';
 import { useLanguage, getCategoryLabel } from '../../context/LanguageContext';
-import { X, ChevronLeft, ChevronRight, Plus, Check, AlertCircle, Truck, Flame } from 'lucide-react';
+import {
+  isPickupOnlyRoastProduct,
+  isRoastPigProduct,
+  isWholeRoastPigVariant,
+  isHalfRoastPigVariant,
+} from '../../utils/deliveryRules';
+import { X, ChevronLeft, ChevronRight, Plus, Check, AlertCircle, Truck, Flame, MapPin } from 'lucide-react';
 
 interface ProductDetailModalProps {
   product: StoreProduct | null;
@@ -60,13 +66,22 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const images = getProductImages(product);
   const hasSpecs = Boolean(product.specs && product.specs.length > 0);
   const hasVariants = Boolean(product.variantOptions && product.variantOptions.length > 0);
-  const displayPrice = selectedSpec ? selectedSpec.price : product.price;
+  const displayPrice = selectedSpec
+    ? selectedSpec.price
+    : hasSpecs
+    ? product.specs![0].price
+    : product.price;
   const primaryTitle = lang === 'en' ? product.nameEn : product.nameZh;
   const secondaryTitle = lang === 'en' ? product.nameZh : product.nameEn;
 
   const needsSpecSelection = hasSpecs && !selectedSpec;
   const needsVariantSelection = hasVariants && !selectedVariant;
   const isMissingRequired = needsSpecSelection || needsVariantSelection;
+
+  const isPickupOnlyRoast = isPickupOnlyRoastProduct(product);
+  const isRoastPig = isRoastPigProduct(product);
+  const isWholePigSelected = isRoastPig && isWholeRoastPigVariant(selectedSpec?.spec);
+  const isHalfPigSelected = isRoastPig && isHalfRoastPigVariant(selectedSpec?.spec);
 
   const handleAddClick = () => {
     if (added) return;
@@ -203,6 +218,79 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             {lang === 'en' && product.descriptionEn ? product.descriptionEn : product.descriptionZh}
           </p>
 
+          {/* Roast Meat Delivery Policy Banner */}
+          {isPickupOnlyRoast && (
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/70 text-xs text-red-900 dark:text-red-200 flex items-start gap-2 leading-relaxed">
+              <MapPin className="w-4 h-4 text-red-700 dark:text-red-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">
+                  {t('僅限門市自取 · 沒有送貨服務', 'Store Pickup Only · No Delivery')}
+                </p>
+                <p className="text-[11px] text-red-800/90 dark:text-red-300/90 mt-0.5">
+                  {t(
+                    '此燒臘熟食現烤保鮮，僅限【檳城柴楞公園門市自取】，恕不提供郵寄或送貨（一整條燒豬在檳城區除外）。',
+                    'Freshly roasted meats are strictly for store pickup at Chai Leng Park, Penang (no courier/delivery).'
+                  )}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {isRoastPig && (
+            <div
+              className={`p-3 rounded-xl border text-xs flex items-start gap-2 leading-relaxed ${
+                isWholePigSelected
+                  ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-900/70 text-emerald-950 dark:text-emerald-200'
+                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/70 text-amber-950 dark:text-amber-200'
+              }`}
+            >
+              {isWholePigSelected ? (
+                <Truck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+              ) : (
+                <MapPin className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+              )}
+              <div>
+                {isWholePigSelected ? (
+                  <>
+                    <p className="font-bold">
+                      {t('一整條燒豬：支援【門市自取】或【檳城區送貨】', 'Whole Roast Pig: Store Pickup or Penang Delivery')}
+                    </p>
+                    <p className="text-[11px] opacity-90 mt-0.5">
+                      {t(
+                        '檳城地區（檳島／威省）可安排專人送貨；外州恕不郵寄。',
+                        'Delivery is available within Penang only (Island / Mainland); out-of-state courier is not available.'
+                      )}
+                    </p>
+                  </>
+                ) : isHalfPigSelected ? (
+                  <>
+                    <p className="font-bold">
+                      {t('半條燒豬：僅限【門市自取】· 沒有送貨', 'Half Roast Pig: Store Pickup Only · No Delivery')}
+                    </p>
+                    <p className="text-[11px] opacity-90 mt-0.5">
+                      {t(
+                        '檳城區送貨僅限【一整條燒豬】；半條燒豬請至門市自取。',
+                        'Penang delivery applies to Whole Roast Pig only. Half Roast Pig is store pickup only.'
+                      )}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-bold">
+                      {t('門市自取 · 【一整條燒豬】提供檳城區送貨', 'Store Pickup · Penang Delivery for Whole Roast Pig')}
+                    </p>
+                    <p className="text-[11px] opacity-90 mt-0.5">
+                      {t(
+                        '選擇「一整條」可在檳城區安排送貨（外州不送）；「半條」僅限門市自取。',
+                        'Select Whole Pig for Penang-only delivery (no out-of-state shipping). Half Pig is store pickup only.'
+                      )}
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Weight Spec Selector */}
           {hasSpecs && (
             <div className="space-y-2 pt-2 border-t border-stone-100 dark:border-stone-800">
@@ -310,10 +398,26 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               {t('古法炭火手工現烤', 'Authentic Charcoal-Grilled')}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="flex items-center gap-1">
-              <Truck className="w-3.5 h-3.5 text-amber-700" />
-              {t('全馬真空郵寄 滿 RM 300 免運', 'Free MY Delivery RM 300+')}
-            </span>
+            {isPickupOnlyRoast ? (
+              <span className="flex items-center gap-1 font-bold text-red-700 dark:text-red-400">
+                <MapPin className="w-3.5 h-3.5" />
+                {t('僅限門市自取（無送貨）', 'Store Pickup Only (No Delivery)')}
+              </span>
+            ) : isRoastPig ? (
+              <span className="flex items-center gap-1 font-bold text-amber-800 dark:text-amber-300">
+                <MapPin className="w-3.5 h-3.5" />
+                {isWholePigSelected
+                  ? t('門市自取 / 檳城區送貨（外州不送）', 'Store Pickup / Penang Delivery Only')
+                  : isHalfPigSelected
+                  ? t('半條僅限門市自取（整條檳城可送貨）', 'Half: Pickup Only (Whole: Penang Delivery)')
+                  : t('門市自取 · 整條提供檳城區送貨', 'Pickup · Whole Pig Penang Delivery')}
+              </span>
+            ) : (
+              <span className="flex items-center gap-1">
+                <Truck className="w-3.5 h-3.5 text-amber-700" />
+                {t('全馬真空郵寄 滿 RM 300 免運', 'Free MY Delivery RM 300+')}
+              </span>
+            )}
           </div>
 
           {/* Sticky Action Button */}

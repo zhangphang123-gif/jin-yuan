@@ -83,6 +83,7 @@ export interface StoreProduct {
   variantOptionLabelEn?: string;
   variantOptions?: string[];
   variantOptionsEn?: string[];
+  hidden?: boolean;
   updatedAt?: string;
 }
 
@@ -145,8 +146,17 @@ export interface StoreOrder {
   internalNotes?: string;
   referralCode?: string;
   referralName?: string;
+  stockDeducted?: boolean;
   syncedToGoogleSheets?: boolean;
   sheetsSyncedAt?: string;
+}
+
+export interface OrderStockSyncResult {
+  status: OrderStatus;
+  stockDeducted: boolean;
+  stockAction: 'deducted' | 'restored' | 'none';
+  updatedStocks: Record<string, number>;
+  totalUnitsChanged: number;
 }
 
 export interface CustomerProfile {
@@ -185,6 +195,7 @@ export interface StoreSettings {
   referralDirectory?: Record<string, string>;
   announcementText?: string;
   freeFlossPromoActive?: boolean;
+  showSeasonalSection?: boolean;
   googleSheetId?: string;
   googleSheetUrl?: string;
   autoSyncToSheets?: boolean;
@@ -195,6 +206,8 @@ export interface StoreSettings {
   bannerAutoRotateSeconds?: number;
   catalogSeedVersion?: number;
   autoSyncedProductIds?: string[];
+  shapedBakKwaPriceV38Synced?: boolean;
+  flavorBakKwaPriceV42Synced?: boolean;
   categories?: CategoryDefinition[];
   cloudinaryCloudName?: string;
   cloudinaryUploadPreset?: string;

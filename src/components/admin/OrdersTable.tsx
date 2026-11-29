@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { StoreOrder, OrderStatus, StoreSettings, StoreReferral } from '../../types/store';
+import { StoreOrder, OrderStatus, OrderStockSyncResult, StoreSettings, StoreReferral } from '../../types/store';
 import { ORGANIC_TRAFFIC_LABEL } from '../../utils/referralTracker';
 import {
   Search,
@@ -37,7 +37,7 @@ import {
 interface OrdersTableProps {
   orders: StoreOrder[];
   referrals?: StoreReferral[];
-  onUpdateOrderStatus: (orderId: string, status: OrderStatus) => void;
+  onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<OrderStockSyncResult | void> | void;
   onUpdateOrderTracking?: (orderId: string, trackingNumber: string) => Promise<void> | void;
   onPrintInvoice: (order: StoreOrder) => void;
   settings: StoreSettings;
@@ -90,6 +90,7 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
 
   const [zoomedReceipt, setZoomedReceipt] = useState<{ url: string; orderId: string; total: number; customerName: string } | null>(null);
   const [csvFeedback, setCsvFeedback] = useState<string | null>(null);
+  const [updatingStatusOrderId, setUpdatingStatusOrderId] = useState<string | null>(null);
 
   const activeViewingOrder = useMemo(() => {
     if (!viewingOrder) return null;
@@ -336,6 +337,28 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
     window.setTimeout(() => {
       setCsvFeedback((prev) => (prev === msg ? null : prev));
     }, 4500);
+  };
+
+  const handleStatusChangeWithStockFeedback = async (orderId: string, nextStatus: OrderStatus) => {
+    setUpdatingStatusOrderId(orderId);
+    try {
+      const result = await onUpdateOrderStatus(orderId, nextStatus);
+      if (result && result.stockAction === 'deducted') {
+        showCsvNotice(
+          `訂單 #${orderId} 已確認，已自動從雲端扣減 ${result.totalUnitsChanged} 件商品庫存並同步前台！`
+        );
+      } else if (result && result.stockAction === 'restored') {
+        showCsvNotice(
+          `訂單 #${orderId} 狀態已變更，已自動將 ${result.totalUnitsChanged} 件商品庫存補回雲端並同步前台！`
+        );
+      }
+    } catch (err) {
+      showCsvNotice(
+        err instanceof Error ? `更新訂單狀態失敗：${err.message}` : '更新訂單狀態失敗，請稍後重試。'
+      );
+    } finally {
+      setUpdatingStatusOrderId((curr) => (curr === orderId ? null : curr));
+    }
   };
 
   const handleExportFilteredOrdersCsv = () => {
@@ -920,17 +943,27 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
 
                       {/* Status Dropdown */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <select
-                          value={order.status}
-                          onChange={(e) => onUpdateOrderStatus(order.id, e.target.value as OrderStatus)}
-                          className={`text-[11px] font-semibold px-2 py-1 rounded-md border focus:outline-none cursor-pointer ${statusInfo.color}`}
-                        >
-                          <option value="pending">待處理 (Pending)</option>
-                          <option value="confirmed">已確認 (Confirmed)</option>
-                          <option value="shipped">已發貨 (Shipped)</option>
-                          <option value="completed">已完成 (Completed)</option>
-                          <option value="cancelled">已取消 (Cancelled)</option>
-                        </select>
+                        <div className="space-y-1">
+                          <select
+                            value={order.status}
+                            disabled={updatingStatusOrderId === order.id}
+                            onChange={(e) =>
+                              handleStatusChangeWithStockFeedback(order.id, e.target.value as OrderStatus)
+                            }
+                            className={`text-[11px] font-semibold px-2 py-1 rounded-md border focus:outline-none cursor-pointer disabled:opacity-60 ${statusInfo.color}`}
+                          >
+                            <option value="pending">待處理 (Pending)</option>
+                            <option value="confirmed">已確認 (Confirmed)</option>
+                            <option value="shipped">已發貨 (Shipped)</option>
+                            <option value="completed">已完成 (Completed)</option>
+                            <option value="cancelled">已取消 (Cancelled)</option>
+                          </select>
+                          {order.stockDeducted && (
+                            <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                              ✓ 已自動扣庫存
+                            </div>
+                          )}
+                        </div>
                       </td>
 
                       {/* Shipping Info + Preview Message Button */}
@@ -1018,10 +1051,14 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
                 </h3>
                 <select
                   value={activeViewingOrder.status}
+                  disabled={updatingStatusOrderId === activeViewingOrder.id}
                   onChange={(e) =>
-                    onUpdateOrderStatus(activeViewingOrder.id, e.target.value as OrderStatus)
+                    handleStatusChangeWithStockFeedback(
+                      activeViewingOrder.id,
+                      e.target.value as OrderStatus
+                    )
                   }
-                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border focus:outline-none cursor-pointer ${
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border focus:outline-none cursor-pointer disabled:opacity-60 ${
                     statusConfigs[activeViewingOrder.status].color
                   }`}
                 >

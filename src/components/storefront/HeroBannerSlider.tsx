@@ -8,6 +8,7 @@ interface HeroBannerSliderProps {
   heroBannerUrl?: string;
   autoRotateSeconds?: number;
   grand?: boolean;
+  showSeasonal?: boolean;
   onSelectCategory?: (category: string) => void;
   onOpenStory?: () => void;
 }
@@ -17,6 +18,7 @@ export const HeroBannerSlider: React.FC<HeroBannerSliderProps> = ({
   heroBannerUrl,
   autoRotateSeconds = 5,
   grand = false,
+  showSeasonal = true,
   onSelectCategory,
   onOpenStory,
 }) => {
@@ -37,7 +39,9 @@ export const HeroBannerSlider: React.FC<HeroBannerSliderProps> = ({
     active: true,
   };
 
-  const activeSlides = slides.filter((s) => s.active !== false);
+  const activeSlides = slides.filter(
+    (s) => s.active !== false && (showSeasonal || s.ctaTarget !== 'seasonal')
+  );
   const displaySlides = activeSlides.length > 0 ? activeSlides : [fallbackSlide];
 
   const [currentIndex, setCurrentIndex] = useState(0);

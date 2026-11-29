@@ -26,6 +26,7 @@
         "weightType": { "type": "string", "maxLength": 50 },
         "specs": { "type": "array" },
         "variantOptions": { "type": "array" },
+        "hidden": { "type": "boolean" },
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "sku", "nameZh", "category", "price", "stock", "image"]
@@ -54,6 +55,7 @@
         "internalNotes": { "type": "string", "maxLength": 2000 },
         "referralCode": { "type": "string", "maxLength": 64 },
         "referralName": { "type": "string", "maxLength": 120 },
+        "stockDeducted": { "type": "boolean" },
         "syncedToGoogleSheets": { "type": "boolean" },
         "sheetsSyncedAt": { "type": "string" }
       },
@@ -79,7 +81,7 @@
       "description": "Store basic configuration, banners, announcements, promo codes, hot showcase ordering, and payment info",
       "type": "object",
       "properties": {
-        "storefrontTheme": { "type": "string", "enum": ["classic", "cny_festive"] },
+        "storefrontTheme": { "type": "string", "enum": ["classic", "cny_festive", "luxury_3d"] },
         "storeName": { "type": "string", "maxLength": 100 },
         "storeSubname": { "type": "string", "maxLength": 150 },
         "contactPerson": { "type": "string", "maxLength": 100 },
@@ -102,11 +104,14 @@
         "referralDirectory": { "type": "object" },
         "announcementText": { "type": "string", "maxLength": 500 },
         "freeFlossPromoActive": { "type": "boolean" },
+        "showSeasonalSection": { "type": "boolean" },
         "featuredProductIds": { "type": "array" },
         "hotSectionTitleZh": { "type": "string", "maxLength": 150 },
         "hotSectionTitleEn": { "type": "string", "maxLength": 150 },
         "hotAutoRotateSeconds": { "type": "number" },
         "bannerAutoRotateSeconds": { "type": "number" },
+        "shapedBakKwaPriceV38Synced": { "type": "boolean" },
+        "flavorBakKwaPriceV42Synced": { "type": "boolean" },
         "categories": { "type": "array" },
         "cloudinaryCloudName": { "type": "string", "maxLength": 120 },
         "cloudinaryUploadPreset": { "type": "string", "maxLength": 120 },
@@ -128,12 +133,24 @@
         "brandStoryHeritageCaptionZh": { "type": "string", "maxLength": 500 }
       },
       "required": ["storeName", "whatsappNumber"]
+    },
+    "ProductCatalogBundle": {
+      "title": "ProductCatalogBundle",
+      "description": "Single-document bundled copy of all active products stored at settings/product_catalog_bundle to minimize storefront Firestore reads",
+      "type": "object",
+      "properties": {
+        "version": { "type": "number" },
+        "updatedAt": { "type": "string" },
+        "count": { "type": "number" },
+        "items": { "type": "array" }
+      },
+      "required": ["version", "updatedAt", "count", "items"]
     }
   },
   "firestore": {
     "/products/{productId}": {
       "schema": "Product",
-      "description": "Public catalog of store products"
+      "description": "Canonical per-product catalog of store products"
     },
     "/orders/{orderId}": {
       "schema": "Order",
@@ -145,7 +162,7 @@
     },
     "/settings/{settingId}": {
       "schema": "StoreSettings",
-      "description": "Store configuration, categories, banners, and brand story"
+      "description": "Store configuration (store_config) and bundled product catalog (product_catalog_bundle)"
     }
   }
 }

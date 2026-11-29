@@ -23,7 +23,9 @@ import {
   Pencil,
   CheckCircle2,
   AlertCircle,
-  Filter
+  Filter,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 
 interface ProductManagerProps {
@@ -32,6 +34,7 @@ interface ProductManagerProps {
   onSaveSettings?: (settings: StoreSettings) => Promise<void> | void;
   onUpdateProductStock: (productId: string, newStock: number) => Promise<void> | void;
   onUpdateProductPrice: (productId: string, newPrice: number) => Promise<void> | void;
+  onToggleProductHidden?: (productId: string, hidden: boolean) => Promise<void> | void;
   onUpdateProductImage: (productId: string, newImage: string) => Promise<void> | void;
   onUpdateProductImages?: (productId: string, images: string[]) => Promise<void> | void;
   onUpdateProduct?: (product: StoreProduct) => Promise<void> | void;
@@ -57,12 +60,42 @@ function getSeriesFriendlyLabel(product: StoreProduct, labelMap: Record<string, 
   return labelMap[product.category] || product.categoryLabelZh;
 }
 
+/**
+ * Cleans price/stock text inputs so deleting a number leaves an empty string ""
+ * instead of forcing a stubborn leading "0" in front of the next typed digit.
+ */
+function sanitizeNumericInput(raw: string, allowDecimal = true): string {
+  let cleaned = allowDecimal ? raw.replace(/[^\d.]/g, '') : raw.replace(/[^\d]/g, '');
+  if (allowDecimal) {
+    const firstDot = cleaned.indexOf('.');
+    if (firstDot !== -1) {
+      cleaned = cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+    }
+  }
+  if (!cleaned) return '';
+  if (cleaned.startsWith('.')) {
+    cleaned = `0${cleaned}`;
+  }
+  // Strip redundant leading zeros (e.g. "040" -> "40", "00" -> "0", while preserving "0" or "0.5")
+  cleaned = cleaned.replace(/^0+(?=\d)/, '');
+  return cleaned;
+}
+
+function buildUnitWeightFromSpecs(
+  specs: { spec: string; price: number }[],
+  fallback: string
+): string {
+  const labels = specs.map((s) => s.spec.trim()).filter(Boolean);
+  return labels.length > 0 ? labels.join(' / ') : fallback;
+}
+
 export const ProductManager: React.FC<ProductManagerProps> = ({
   products,
   settings,
   onSaveSettings,
   onUpdateProductStock,
   onUpdateProductPrice,
+  onToggleProductHidden,
   onUpdateProductImage,
   onUpdateProductImages,
   onUpdateProduct,
@@ -73,7 +106,12 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [seriesFilter, setSeriesFilter] = useState<AdminSeriesFilter>('all');
+  const [visibilityFilter, setVisibilityFilter] = useState<'all' | 'visible' | 'hidden'>('all');
+  const [togglingHiddenIds, setTogglingHiddenIds] = useState<Record<string, boolean>>({});
+  const [isTogglingSeasonal, setIsTogglingSeasonal] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+
+  const isSeasonalSectionOpen = Boolean(settings?.showSeasonalSection);
 
   // Page-level feedback toast / error banner
   const [statusNotice, setStatusNotice] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -82,6 +120,31 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     setTimeout(() => {
       setStatusNotice((curr) => (curr?.text === text ? null : curr));
     }, 4500);
+  };
+
+  const handleToggleSeasonalSeries = async () => {
+    if (!settings || !onSaveSettings) return;
+    const nextShow = !Boolean(settings.showSeasonalSection);
+    setIsTogglingSeasonal(true);
+    try {
+      await onSaveSettings({
+        ...settings,
+        showSeasonalSection: nextShow,
+      });
+      showNotice(
+        nextShow
+          ? '已開放「節慶限定系列（肉粽・月餅）」前台顯示！顧客現在可以看到並預訂了。'
+          : '已收起「節慶限定系列（肉粽・月餅）」，前台專區、分類與商品已暫時隱藏。'
+      );
+    } catch (err) {
+      console.error('Failed to toggle seasonal section:', err);
+      showNotice(
+        err instanceof Error ? `切換節慶限定系列失敗：${err.message}` : '切換節慶限定系列失敗，請重試。',
+        'error'
+      );
+    } finally {
+      setIsTogglingSeasonal(false);
+    }
   };
 
   // Multi-photo editor state (3 to 5 photos)
@@ -94,6 +157,10 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
 
   // Full Text / Title / Description / Details Editor Modal state
   const [editingProduct, setEditingProduct] = useState<StoreProduct | null>(null);
+  const [editPriceStr, setEditPriceStr] = useState('');
+  const [editOriginalPriceStr, setEditOriginalPriceStr] = useState('');
+  const [editStockStr, setEditStockStr] = useState('');
+  const [editSpecPriceStrs, setEditSpecPriceStrs] = useState<string[]>([]);
   const [editVariantTextZh, setEditVariantTextZh] = useState('');
   const [editVariantTextEn, setEditVariantTextEn] = useState('');
   const [isSavingDetails, setIsSavingDetails] = useState(false);
@@ -111,8 +178,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         nameZh?: string;
         descriptionZh?: string;
         category?: ProductCategory;
-        price?: number;
-        stock?: number;
+        price?: string;
+        stock?: string;
       }
     >
   >({});
@@ -135,6 +202,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     descriptionEn: '',
     image: '/src/assets/images/product_bakkwa_original_1794479274306.jpg',
   });
+  const [newProductPriceStr, setNewProductPriceStr] = useState('65');
+  const [newProductStockStr, setNewProductStockStr] = useState('50');
   const [newProductImages, setNewProductImages] = useState<string[]>([
     '/src/assets/images/product_bakkwa_original_1794479274306.jpg',
     '/src/assets/images/hero_bakkwa_traditional_1794479275105.jpg',
@@ -206,8 +275,38 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     }
   };
 
+  const hiddenCount = useMemo(() => products.filter((p) => Boolean(p.hidden)).length, [products]);
+  const visibleCount = products.length - hiddenCount;
+
+  const handleToggleHidden = async (prod: StoreProduct) => {
+    const nextHidden = !prod.hidden;
+    setTogglingHiddenIds((prev) => ({ ...prev, [prod.id]: true }));
+    try {
+      if (onToggleProductHidden) {
+        await onToggleProductHidden(prod.id, nextHidden);
+      } else if (onUpdateProduct) {
+        await onUpdateProduct({ ...prod, hidden: nextHidden });
+      }
+      showNotice(
+        nextHidden
+          ? `已隱藏「${prod.nameZh}」，前台將不再顯示（資料與照片均完整保留，隨時可一鍵恢復顯示）。`
+          : `已恢復顯示「${prod.nameZh}」，前台已重新上架！`
+      );
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : '切換商品顯示狀態失敗，請稍後重試。', 'error');
+    } finally {
+      setTogglingHiddenIds((prev) => {
+        const copy = { ...prev };
+        delete copy[prod.id];
+        return copy;
+      });
+    }
+  };
+
   const filtered = useMemo(() => {
     return products.filter((p) => {
+      if (visibilityFilter === 'visible' && p.hidden) return false;
+      if (visibilityFilter === 'hidden' && !p.hidden) return false;
       if (!matchesAdminSeries(p, seriesFilter)) return false;
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase().trim();
@@ -219,7 +318,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         (p.descriptionZh || '').toLowerCase().includes(q)
       );
     });
-  }, [products, seriesFilter, searchQuery]);
+  }, [products, seriesFilter, visibilityFilter, searchQuery]);
 
   const uploadSingleFile = async (file: File): Promise<string> => {
     const { uploadImageToCloudinary } = await import('../../utils/cloudinaryService');
@@ -263,6 +362,9 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
           ? newProductImages.slice(0, 5)
           : ['/src/assets/images/product_bakkwa_original_1794479274306.jpg'];
 
+      const parsedPrice = newProductPriceStr.trim() === '' ? 0 : Math.max(0, Number(newProductPriceStr) || 0);
+      const parsedStock = newProductStockStr.trim() === '' ? 0 : Math.max(0, Math.floor(Number(newProductStockStr) || 0));
+
       const created: StoreProduct = {
         id: `jy-prod-${Date.now()}`,
         sku: newProduct.sku.trim(),
@@ -271,8 +373,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         category: cat,
         categoryLabelZh: categoryLabelMap[cat] || '手工炭烤肉乾',
         meatType: (newProduct.meatType as MeatType) || 'pork',
-        price: Number(newProduct.price) || 65,
-        stock: Number(newProduct.stock) || 50,
+        price: parsedPrice,
+        stock: parsedStock,
         unitWeight: newProduct.unitWeight || '500g / 包',
         badge: newProduct.badge?.trim() || undefined,
         image: finalImages[0],
@@ -300,6 +402,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         descriptionEn: '',
         image: '/src/assets/images/product_bakkwa_original_1794479274306.jpg',
       });
+      setNewProductPriceStr('65');
+      setNewProductStockStr('50');
       setNewProductImages([
         '/src/assets/images/product_bakkwa_original_1794479274306.jpg',
         '/src/assets/images/hero_bakkwa_traditional_1794479275105.jpg',
@@ -415,51 +519,192 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
 
   // Full Product Copy / Details Editor handlers
   const handleOpenEditDetails = (prod: StoreProduct) => {
+    const draft = inlineDrafts[prod.id];
+    const initialPriceStr =
+      draft?.price !== undefined ? draft.price : String(prod.price);
+    const initialStockStr =
+      draft?.stock !== undefined ? draft.stock : String(prod.stock);
+    const initialPriceNum =
+      initialPriceStr.trim() === '' ? prod.price : Math.max(0, Number(initialPriceStr) || 0);
+    const initialStockNum =
+      initialStockStr.trim() === '' ? prod.stock : Math.max(0, Math.floor(Number(initialStockStr) || 0));
+
+    const clonedSpecs = prod.specs ? prod.specs.map((s) => ({ ...s })) : [];
+    if (draft?.price !== undefined && clonedSpecs.length > 0 && initialPriceStr.trim() !== '') {
+      clonedSpecs[0] = { ...clonedSpecs[0], price: initialPriceNum };
+    }
+
     setEditingProduct({
       ...prod,
-      specs: prod.specs ? prod.specs.map((s) => ({ ...s })) : [],
+      nameZh: draft?.nameZh !== undefined ? draft.nameZh : prod.nameZh,
+      descriptionZh: draft?.descriptionZh !== undefined ? draft.descriptionZh : prod.descriptionZh,
+      category: draft?.category !== undefined ? draft.category : prod.category,
+      categoryLabelZh:
+        draft?.category !== undefined
+          ? categoryLabelMap[draft.category] || prod.categoryLabelZh
+          : prod.categoryLabelZh,
+      price: initialPriceNum,
+      stock: initialStockNum,
+      specs: clonedSpecs,
     });
+    setEditPriceStr(initialPriceStr);
+    setEditOriginalPriceStr(
+      prod.originalPrice && prod.originalPrice > 0 ? String(prod.originalPrice) : ''
+    );
+    setEditStockStr(initialStockStr);
+    setEditSpecPriceStrs(clonedSpecs.map((s) => String(s.price)));
     setEditVariantTextZh((prod.variantOptions || []).join('、'));
     setEditVariantTextEn((prod.variantOptionsEn || []).join(', '));
     setDetailsModalError(null);
   };
 
-  const handleSpecChange = (idx: number, field: 'spec' | 'price', value: string | number) => {
+  const handleEditBasePriceChange = (raw: string) => {
+    const cleaned = sanitizeNumericInput(raw, true);
+    const numVal = cleaned === '' ? 0 : Math.max(0, Number(cleaned) || 0);
+    setEditPriceStr(cleaned);
+
+    setEditingProduct((prev) => {
+      if (!prev) return prev;
+      const hasSpecs = Array.isArray(prev.specs) && prev.specs.length > 0;
+      const nextSpecs = hasSpecs
+        ? prev.specs!.map((s, idx) => (idx === 0 ? { ...s, price: numVal } : s))
+        : prev.specs;
+      return {
+        ...prev,
+        price: numVal,
+        specs: nextSpecs,
+      };
+    });
+
+    setEditSpecPriceStrs((prev) => (prev.length > 0 ? [cleaned, ...prev.slice(1)] : prev));
+  };
+
+  const handleEditOriginalPriceChange = (raw: string) => {
+    const cleaned = sanitizeNumericInput(raw, true);
+    setEditOriginalPriceStr(cleaned);
+    setEditingProduct((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        originalPrice: cleaned === '' ? undefined : Math.max(0, Number(cleaned) || 0),
+      };
+    });
+  };
+
+  const handleEditStockChange = (raw: string) => {
+    const cleaned = sanitizeNumericInput(raw, false);
+    const numVal = cleaned === '' ? 0 : Math.max(0, Math.floor(Number(cleaned) || 0));
+    setEditStockStr(cleaned);
+    setEditingProduct((prev) => (prev ? { ...prev, stock: numVal } : prev));
+  };
+
+  const handleSpecChange = (idx: number, field: 'spec' | 'price', value: string) => {
+    if (field === 'price') {
+      const cleaned = sanitizeNumericInput(value, true);
+      const numVal = cleaned === '' ? 0 : Math.max(0, Number(cleaned) || 0);
+
+      setEditSpecPriceStrs((prev) => {
+        const next = [...prev];
+        next[idx] = cleaned;
+        return next;
+      });
+
+      if (idx === 0) {
+        setEditPriceStr(cleaned);
+      }
+
+      setEditingProduct((prev) => {
+        if (!prev) return prev;
+        const nextSpecs = [...(prev.specs || [])];
+        if (!nextSpecs[idx]) return prev;
+        nextSpecs[idx] = {
+          ...nextSpecs[idx],
+          price: numVal,
+        };
+        return {
+          ...prev,
+          price: idx === 0 ? numVal : prev.price,
+          specs: nextSpecs,
+        };
+      });
+      return;
+    }
+
+    // Weight / spec label changed -> auto-sync unitWeight so table & cards stay in sync
     setEditingProduct((prev) => {
       if (!prev) return prev;
       const nextSpecs = [...(prev.specs || [])];
       if (!nextSpecs[idx]) return prev;
       nextSpecs[idx] = {
         ...nextSpecs[idx],
-        [field]: field === 'price' ? Number(value) || 0 : String(value),
+        spec: value,
       };
-      return { ...prev, specs: nextSpecs };
+      return {
+        ...prev,
+        specs: nextSpecs,
+        unitWeight: buildUnitWeightFromSpecs(nextSpecs, prev.unitWeight),
+      };
     });
   };
 
   const handleAddSpecRow = () => {
+    if (!editingProduct) return;
+    const existingSpecs = editingProduct.specs || [];
+    const existingLabels = new Set(existingSpecs.map((s) => s.spec.trim()));
+    const candidates = ['250g', '500g', '1kg', '300g', '100g', '180g', '90g(罐)', '半隻', '一隻'];
+    let nextLabel = candidates.find((c) => !existingLabels.has(c)) || '';
+    if (!nextLabel) {
+      let counter = existingSpecs.length + 1;
+      while (existingLabels.has(`規格 ${counter}`)) {
+        counter += 1;
+      }
+      nextLabel = `規格 ${counter}`;
+    }
+    const defaultRowPrice =
+      editPriceStr.trim() !== '' ? Math.max(0, Number(editPriceStr) || 0) : editingProduct.price || 50;
+    const nextSpecs = [...existingSpecs, { spec: nextLabel, price: defaultRowPrice }];
+    const nextPriceStr = String(defaultRowPrice);
+
+    setEditSpecPriceStrs((prev) => [...prev, nextPriceStr]);
+    if (existingSpecs.length === 0) {
+      setEditPriceStr(nextPriceStr);
+    }
+
     setEditingProduct((prev) => {
       if (!prev) return prev;
-      const existingLabels = new Set((prev.specs || []).map((s) => s.spec.trim()));
-      const candidates = ['250g', '500g', '1kg', '300g', '100g', '180g', '90g(罐)', '半隻', '一隻'];
-      let nextLabel = candidates.find((c) => !existingLabels.has(c)) || '';
-      if (!nextLabel) {
-        let counter = (prev.specs?.length || 0) + 1;
-        while (existingLabels.has(`規格 ${counter}`)) {
-          counter += 1;
-        }
-        nextLabel = `規格 ${counter}`;
-      }
-      const nextSpecs = [...(prev.specs || []), { spec: nextLabel, price: prev.price || 50 }];
-      return { ...prev, specs: nextSpecs };
+      return {
+        ...prev,
+        price: existingSpecs.length === 0 ? defaultRowPrice : prev.price,
+        specs: nextSpecs,
+        unitWeight: buildUnitWeightFromSpecs(nextSpecs, prev.unitWeight),
+      };
     });
   };
 
   const handleRemoveSpecRow = (idx: number) => {
+    if (!editingProduct) return;
+    const nextSpecs = (editingProduct.specs || []).filter((_, i) => i !== idx);
+    const nextSpecPrices = editSpecPriceStrs.filter((_, i) => i !== idx);
+    setEditSpecPriceStrs(nextSpecPrices);
+
+    if (idx === 0 && nextSpecs.length > 0) {
+      const nextFirstPriceStr = nextSpecPrices[0] ?? String(nextSpecs[0].price);
+      setEditPriceStr(nextFirstPriceStr);
+    }
+
     setEditingProduct((prev) => {
       if (!prev) return prev;
-      const nextSpecs = (prev.specs || []).filter((_, i) => i !== idx);
-      return { ...prev, specs: nextSpecs };
+      const syncedPrice =
+        idx === 0 && nextSpecs.length > 0 ? nextSpecs[0].price : prev.price;
+      return {
+        ...prev,
+        price: syncedPrice,
+        specs: nextSpecs,
+        unitWeight:
+          nextSpecs.length > 0
+            ? buildUnitWeightFromSpecs(nextSpecs, prev.unitWeight)
+            : prev.unitWeight,
+      };
     });
   };
 
@@ -471,9 +716,26 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       return;
     }
 
-    const rawSpecs = (editingProduct.specs || [])
-      .map((s) => ({ spec: s.spec.trim(), price: Math.max(0, Number(s.price) || 0) }))
-      .filter((s) => s.spec.length > 0);
+    const currentSpecs = editingProduct.specs || [];
+    const rawSpecs: { spec: string; price: number }[] = [];
+    for (let i = 0; i < currentSpecs.length; i += 1) {
+      const label = currentSpecs[i].spec.trim();
+      if (!label) continue;
+      const rawPriceStr = editSpecPriceStrs[i] ?? String(currentSpecs[i].price ?? '');
+      if (rawPriceStr.trim() === '') {
+        setDetailsModalError(`請為重量規格「${label}」輸入售價。`);
+        return;
+      }
+      rawSpecs.push({
+        spec: label,
+        price: Math.max(0, Number(rawPriceStr) || 0),
+      });
+    }
+
+    if (rawSpecs.length === 0 && editPriceStr.trim() === '') {
+      setDetailsModalError('請輸入商品售價。');
+      return;
+    }
 
     const specLabelSet = new Set<string>();
     for (const item of rawSpecs) {
@@ -488,6 +750,21 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     setDetailsModalError(null);
     try {
       const cleanedSpecs = rawSpecs;
+      // Keep base price & unitWeight synced with specs whenever specs exist
+      const finalBasePrice =
+        cleanedSpecs.length > 0
+          ? cleanedSpecs[0].price
+          : Math.max(0, Number(editPriceStr) || 0);
+      const finalStock =
+        editStockStr.trim() === '' ? 0 : Math.max(0, Math.floor(Number(editStockStr) || 0));
+      const finalUnitWeight =
+        cleanedSpecs.length > 0
+          ? buildUnitWeightFromSpecs(cleanedSpecs, editingProduct.unitWeight.trim() || '1 件')
+          : editingProduct.unitWeight.trim() || '1 件';
+      const parsedOriginalPrice =
+        editOriginalPriceStr.trim() !== '' && Number(editOriginalPriceStr) > 0
+          ? Number(editOriginalPriceStr)
+          : undefined;
 
       const parsedVariantsZh = editVariantTextZh
         .split(/[,，、\n]/)
@@ -512,13 +789,10 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
           editingProduct.categoryLabelZh.trim() ||
           categoryLabelMap[editingProduct.category] ||
           '精選商品',
-        price: Math.max(0, Number(editingProduct.price) || 0),
-        originalPrice:
-          editingProduct.originalPrice && Number(editingProduct.originalPrice) > 0
-            ? Number(editingProduct.originalPrice)
-            : undefined,
-        stock: Math.max(0, Number(editingProduct.stock) || 0),
-        unitWeight: editingProduct.unitWeight.trim() || '1 件',
+        price: finalBasePrice,
+        originalPrice: parsedOriginalPrice,
+        stock: finalStock,
+        unitWeight: finalUnitWeight,
         badge: editingProduct.badge?.trim() || undefined,
         badgeEn: editingProduct.badgeEn?.trim() || undefined,
         descriptionZh: editingProduct.descriptionZh.trim(),
@@ -536,7 +810,9 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       } else {
         await onAddProduct(updated);
       }
-      showNotice(`已成功更新「${updated.nameZh}」標題、字眼與商品詳情並同步至前台！`);
+      // Clear any stale inline row draft so the table immediately displays the newly saved price/stock/specs
+      handleDiscardInlineDraft(updated.id);
+      showNotice(`已成功更新「${updated.nameZh}」的重量、售價、庫存與商品詳情並同步至前台！`);
       setEditingProduct(null);
     } catch (err) {
       console.error('Save product details error:', err);
@@ -551,13 +827,20 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
   const handleInlineFieldChange = (
     productId: string,
     field: 'nameZh' | 'descriptionZh' | 'category' | 'price' | 'stock',
-    value: string | number
+    value: string
   ) => {
+    const nextValue =
+      field === 'price'
+        ? sanitizeNumericInput(value, true)
+        : field === 'stock'
+        ? sanitizeNumericInput(value, false)
+        : value;
+
     setInlineDrafts((prev) => ({
       ...prev,
       [productId]: {
         ...prev[productId],
-        [field]: value,
+        [field]: nextValue,
       },
     }));
   };
@@ -583,10 +866,20 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       draft.category !== undefined
         ? categoryLabelMap[draft.category] || prod.categoryLabelZh
         : prod.categoryLabelZh;
+
+    if (draft.price !== undefined && draft.price.trim() === '') {
+      showNotice('售價不能留空，請輸入價格後再按儲存。', 'error');
+      return;
+    }
+
     const nextPrice =
       draft.price !== undefined ? Math.max(0, Number(draft.price) || 0) : prod.price;
     const nextStock =
-      draft.stock !== undefined ? Math.max(0, Number(draft.stock) || 0) : prod.stock;
+      draft.stock !== undefined
+        ? draft.stock.trim() === ''
+          ? 0
+          : Math.max(0, Math.floor(Number(draft.stock) || 0))
+        : prod.stock;
 
     if (!nextNameZh) {
       handleDiscardInlineDraft(prod.id);
@@ -608,6 +901,11 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
     }
 
     const latestProd = products.find((p) => p.id === prod.id) || prod;
+    const syncedSpecs =
+      nextPrice !== prod.price && Array.isArray(latestProd.specs) && latestProd.specs.length > 0
+        ? latestProd.specs.map((s, idx) => (idx === 0 ? { ...s, price: nextPrice } : s))
+        : latestProd.specs;
+
     const updatedProduct: StoreProduct = {
       ...latestProd,
       nameZh: nextNameZh,
@@ -616,6 +914,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
       categoryLabelZh: nextCategoryLabel,
       price: nextPrice,
       stock: nextStock,
+      specs: syncedSpecs,
     };
 
     setInlineSavingIds((prev) => ({ ...prev, [prod.id]: true }));
@@ -689,7 +988,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
             商品內容、文案字眼與多圖照片管理
           </h2>
           <p className="text-xs sm:text-sm text-stone-500 mt-1">
-            現有 <strong className="text-stone-800 dark:text-stone-200">{products.length}</strong> 項上架商品 · 支援按系列篩選、修改商品標題 / 字眼 / 詳情規格，以及設定 <strong className="text-red-800 dark:text-red-400">3 至 5 張</strong> 實拍照片同步至雲端。
+            共 <strong className="text-stone-800 dark:text-stone-200">{products.length}</strong> 項商品（前台顯示 <strong className="text-emerald-700 dark:text-emerald-400">{visibleCount}</strong> · 已隱藏 <strong className="text-stone-700 dark:text-stone-300">{hiddenCount}</strong>）· 支援一鍵暫時隱藏商品不刪除，需要時隨時開回顯示。
           </p>
         </div>
 
@@ -715,17 +1014,85 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
         </div>
       </div>
 
-      {/* Series Filter Bar */}
+      {/* Series & Visibility Filter Bar */}
       <div className="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-stone-700 dark:text-stone-300">
-            <Filter className="w-3.5 h-3.5 text-red-800 dark:text-amber-400" />
-            <span>按產品系列篩選：</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-stone-700 dark:text-stone-300">
+              <Filter className="w-3.5 h-3.5 text-red-800 dark:text-amber-400" />
+              <span>按產品系列與顯示狀態篩選：</span>
+            </div>
+
+            <div className="inline-flex items-center gap-1 p-0.5 bg-stone-100 dark:bg-stone-950 rounded-lg border border-stone-200 dark:border-stone-800">
+              {(
+                [
+                  { id: 'all', label: `全部 (${products.length})` },
+                  { id: 'visible', label: `前台顯示中 (${visibleCount})` },
+                  { id: 'hidden', label: `已隱藏 (${hiddenCount})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setVisibilityFilter(tab.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                    visibilityFilter === tab.id
+                      ? tab.id === 'hidden'
+                        ? 'bg-stone-800 text-amber-200 shadow-2xs'
+                        : 'bg-white dark:bg-stone-800 text-red-900 dark:text-amber-300 shadow-2xs'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
-          <span className="text-xs text-stone-500 font-mono">
-            目前顯示 <strong className="text-red-800 dark:text-amber-400">{filtered.length}</strong> / {products.length} 項商品
-          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {settings && onSaveSettings && (
+              <button
+                type="button"
+                disabled={isTogglingSeasonal}
+                onClick={handleToggleSeasonalSeries}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer disabled:opacity-60 ${
+                  isSeasonalSectionOpen
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100'
+                    : 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700 hover:bg-amber-100'
+                }`}
+                title="控制整個節慶限定專區與商品（端午肉粽、中秋月餅）是否在前台官網顯示"
+              >
+                {isSeasonalSectionOpen ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                <span>
+                  {isTogglingSeasonal
+                    ? '切換中...'
+                    : isSeasonalSectionOpen
+                    ? '🎋 節慶限定系列：前台顯示中（點此收起）'
+                    : '🎋 節慶限定系列：已收起（點此開放）'}
+                </span>
+              </button>
+            )}
+            <span className="text-xs text-stone-500 font-mono">
+              目前顯示 <strong className="text-red-800 dark:text-amber-400">{filtered.length}</strong> / {products.length} 項商品
+            </span>
+          </div>
         </div>
+
+        {seriesFilter === 'seasonal' && !isSeasonalSectionOpen && settings && onSaveSettings && (
+          <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-300/80 dark:border-amber-800/70 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-200">
+            <span>
+              🎋 <strong>節慶限定系列目前已收起：</strong>端午五香肉粽與中秋傳統月餅在前台已暫時隱藏（不影響後台編輯），到了節日前夕點右側按鈕即可一鍵開放顯示。
+            </span>
+            <button
+              type="button"
+              disabled={isTogglingSeasonal}
+              onClick={handleToggleSeasonalSeries}
+              className="px-3 py-1.5 rounded-lg bg-red-900 hover:bg-red-800 text-amber-100 font-bold text-xs cursor-pointer shrink-0 transition"
+            >
+              {isTogglingSeasonal ? '開啟中...' : '立即開放前台顯示'}
+            </button>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-1.5">
           {seriesOptions.map((opt) => {
@@ -743,6 +1110,11 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                 }`}
               >
                 <span>{opt.label}</span>
+                {opt.id === 'seasonal' && !isSeasonalSectionOpen && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-200/90 text-amber-950">
+                    已收起
+                  </span>
+                )}
                 <span
                   className={`px-1.5 py-0.2 rounded-md text-[10px] font-mono ${
                     isSelected
@@ -842,11 +1214,16 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
               ) : (
                 filtered.map((prod) => {
                   const isLowStock = prod.stock < 35;
+                  const isHidden = Boolean(prod.hidden);
                   const prodImages = getProductImages(prod);
                   return (
                     <tr
                       key={prod.id}
-                      className="hover:bg-stone-50/70 dark:hover:bg-stone-800/40 transition-colors"
+                      className={`transition-colors ${
+                        isHidden
+                          ? 'bg-stone-100/80 dark:bg-stone-950/70 opacity-85 hover:bg-stone-100 dark:hover:bg-stone-900/70'
+                          : 'hover:bg-stone-50/70 dark:hover:bg-stone-800/40'
+                      }`}
                     >
                       {/* Image + Inline Editable Title & Description */}
                       <td className="py-3.5 px-4 min-w-[290px]">
@@ -855,7 +1232,9 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                             <img
                               src={prod.image}
                               alt={prod.nameZh}
-                              className="w-16 h-14 rounded-xl object-cover bg-stone-100 border border-stone-200 dark:border-stone-700"
+                              className={`w-16 h-14 rounded-xl object-cover bg-stone-100 border border-stone-200 dark:border-stone-700 ${
+                                isHidden ? 'grayscale opacity-65' : ''
+                              }`}
                               referrerPolicy="no-referrer"
                             />
                             <span className="absolute -bottom-1 -right-1 px-1.5 py-0.2 text-[10px] font-mono font-bold bg-stone-900 text-amber-300 rounded shadow">
@@ -887,6 +1266,11 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                                 placeholder="輸入商品標題..."
                                 className="flex-1 min-w-0 px-2 py-1 text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100 bg-stone-50 dark:bg-stone-950 border border-stone-200 dark:border-stone-700 hover:border-stone-300 focus:border-red-800 focus:bg-white dark:focus:bg-stone-900 rounded-lg focus:outline-none transition"
                               />
+                              {isHidden && (
+                                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-stone-800 text-amber-200 whitespace-nowrap shrink-0">
+                                  已隱藏
+                                </span>
+                              )}
                               {prod.badge && (
                                 <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-red-100 dark:bg-red-950 text-red-800 dark:text-red-300 whitespace-nowrap shrink-0">
                                   {prod.badge}
@@ -998,15 +1382,18 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                         <div className="flex items-center gap-1">
                           <span className="font-mono text-stone-500 font-bold">RM</span>
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="decimal"
+                            aria-label={`${prod.nameZh} 售價`}
                             value={
                               inlineDrafts[prod.id]?.price !== undefined
                                 ? inlineDrafts[prod.id]!.price!
-                                : prod.price
+                                : String(prod.price)
                             }
                             onChange={(e) =>
-                              handleInlineFieldChange(prod.id, 'price', Number(e.target.value))
+                              handleInlineFieldChange(prod.id, 'price', e.target.value)
                             }
+                            placeholder="0"
                             className="w-18 px-2 py-1 text-xs font-mono font-bold bg-stone-50 dark:bg-stone-950 border border-stone-300 dark:border-stone-700 rounded-lg text-stone-900 dark:text-stone-100"
                           />
                         </div>
@@ -1016,15 +1403,18 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                       <td className="py-3.5 px-3 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="numeric"
+                            aria-label={`${prod.nameZh} 現有庫存`}
                             value={
                               inlineDrafts[prod.id]?.stock !== undefined
                                 ? inlineDrafts[prod.id]!.stock!
-                                : prod.stock
+                                : String(prod.stock)
                             }
                             onChange={(e) =>
-                              handleInlineFieldChange(prod.id, 'stock', Number(e.target.value))
+                              handleInlineFieldChange(prod.id, 'stock', e.target.value)
                             }
+                            placeholder="0"
                             className="w-16 px-2 py-1 text-xs font-mono font-bold bg-stone-50 dark:bg-stone-950 border border-stone-300 dark:border-stone-700 rounded-lg text-stone-900 dark:text-stone-100"
                           />
                           <span className="text-stone-400">件</span>
@@ -1038,20 +1428,54 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
 
                       {/* Status Badge */}
                       <td className="py-3.5 px-3 whitespace-nowrap">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-xs font-bold inline-block ${
-                            prod.stock > 0
-                              ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                              : 'bg-red-50 text-red-800 dark:bg-red-950/50 dark:text-red-300'
-                          }`}
-                        >
-                          {prod.stock > 0 ? '現貨在售' : '暫時缺貨'}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          {isHidden ? (
+                            <span className="px-2.5 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1 bg-stone-200 text-stone-700 dark:bg-stone-800 dark:text-stone-300">
+                              <EyeOff className="w-3 h-3" />
+                              <span>前台已隱藏</span>
+                            </span>
+                          ) : (
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-xs font-bold inline-block ${
+                                prod.stock > 0
+                                  ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                  : 'bg-red-50 text-red-800 dark:bg-red-950/50 dark:text-red-300'
+                              }`}
+                            >
+                              {prod.stock > 0 ? '現貨在售' : '暫時缺貨'}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Actions */}
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleHidden(prod)}
+                            disabled={Boolean(togglingHiddenIds[prod.id])}
+                            className={`px-2.5 py-1.5 text-xs font-bold rounded-lg border transition cursor-pointer flex items-center gap-1 disabled:opacity-60 ${
+                              isHidden
+                                ? 'bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700 shadow-2xs'
+                                : 'bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 border-stone-300 dark:border-stone-600'
+                            }`}
+                            title={
+                              isHidden
+                                ? '重新開啟顯示，讓顧客在前台看到此商品'
+                                : '暫時隱藏此商品（不刪除資料，隨時可恢復顯示）'
+                            }
+                          >
+                            {togglingHiddenIds[prod.id] ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : isHidden ? (
+                              <Eye className="w-3 h-3" />
+                            ) : (
+                              <EyeOff className="w-3 h-3" />
+                            )}
+                            <span>{isHidden ? '恢復顯示' : '隱藏'}</span>
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => handleOpenEditDetails(prod)}
@@ -1253,12 +1677,12 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                     售價 (RM)
                   </label>
                   <input
-                    type="number"
+                    type="text"
+                    inputMode="decimal"
                     required
-                    value={editingProduct.price}
-                    onChange={(e) =>
-                      setEditingProduct({ ...editingProduct, price: Number(e.target.value) })
-                    }
+                    value={editPriceStr}
+                    onChange={(e) => handleEditBasePriceChange(e.target.value)}
+                    placeholder="輸入價錢"
                     className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-950 border border-stone-300 dark:border-stone-700 rounded-xl font-mono font-bold text-stone-900 dark:text-stone-100"
                   />
                 </div>
@@ -1267,29 +1691,24 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                     原價劃線 (選填)
                   </label>
                   <input
-                    type="number"
-                    value={editingProduct.originalPrice || ''}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        originalPrice: e.target.value ? Number(e.target.value) : undefined,
-                      })
-                    }
+                    type="text"
+                    inputMode="decimal"
+                    value={editOriginalPriceStr}
+                    onChange={(e) => handleEditOriginalPriceChange(e.target.value)}
                     placeholder="無"
                     className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-950 border border-stone-300 dark:border-stone-700 rounded-xl font-mono text-stone-900 dark:text-stone-100"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
-                    庫存數量
+                    現有庫存
                   </label>
                   <input
-                    type="number"
-                    required
-                    value={editingProduct.stock}
-                    onChange={(e) =>
-                      setEditingProduct({ ...editingProduct, stock: Number(e.target.value) })
-                    }
+                    type="text"
+                    inputMode="numeric"
+                    value={editStockStr}
+                    onChange={(e) => handleEditStockChange(e.target.value)}
+                    placeholder="0"
                     className="w-full px-3 py-2 bg-stone-50 dark:bg-stone-950 border border-stone-300 dark:border-stone-700 rounded-xl font-mono text-stone-900 dark:text-stone-100"
                   />
                 </div>
@@ -1378,9 +1797,11 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                         />
                         <span className="text-stone-400 font-mono">RM</span>
                         <input
-                          type="number"
-                          value={specItem.price}
+                          type="text"
+                          inputMode="decimal"
+                          value={editSpecPriceStrs[idx] ?? String(specItem.price)}
                           onChange={(e) => handleSpecChange(idx, 'price', e.target.value)}
+                          placeholder="價錢"
                           className="w-20 px-2.5 py-1 bg-stone-50 dark:bg-stone-950 border border-stone-300 dark:border-stone-700 rounded font-mono font-bold text-xs"
                         />
                         <button
@@ -1448,6 +1869,36 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                     />
                   </div>
                 </div>
+              </div>
+
+              {/* Storefront Visibility Toggle */}
+              <div className="p-3.5 bg-stone-50 dark:bg-stone-950 rounded-xl border border-stone-200 dark:border-stone-800 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-stone-800 dark:text-stone-200 flex items-center gap-1.5">
+                    {editingProduct.hidden ? (
+                      <EyeOff className="w-4 h-4 text-stone-500" />
+                    ) : (
+                      <Eye className="w-4 h-4 text-emerald-600" />
+                    )}
+                    <span>前台商店顯示狀態</span>
+                  </div>
+                  <p className="text-[11px] text-stone-500 mt-0.5">
+                    {editingProduct.hidden
+                      ? '目前為「暫時隱藏」：前台不顯示，所有圖片、價格與文案完整保留。'
+                      : '目前為「顯示中」：顧客可在前台正常瀏覽與下單。'}
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 cursor-pointer select-none font-bold text-xs shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingProduct.hidden)}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, hidden: e.target.checked })
+                    }
+                    className="accent-red-800 w-4 h-4 cursor-pointer"
+                  />
+                  <span>暫時隱藏此商品（不刪除）</span>
+                </label>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-stone-200 dark:border-stone-800">
@@ -1568,20 +2019,38 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                 <div>
                   <label className="block text-stone-500 mb-1">售價 (RM) *</label>
                   <input
-                    type="number"
+                    type="text"
+                    inputMode="decimal"
                     required
-                    value={newProduct.price}
-                    onChange={(e) => setNewProduct({ ...newProduct, price: Number(e.target.value) })}
+                    value={newProductPriceStr}
+                    onChange={(e) => {
+                      const cleaned = sanitizeNumericInput(e.target.value, true);
+                      setNewProductPriceStr(cleaned);
+                      setNewProduct({
+                        ...newProduct,
+                        price: cleaned === '' ? 0 : Math.max(0, Number(cleaned) || 0),
+                      });
+                    }}
+                    placeholder="輸入價錢"
                     className="w-full px-3 py-1.5 bg-stone-50 dark:bg-stone-950 border border-stone-300 dark:border-stone-700 rounded text-stone-900 dark:text-stone-100 font-mono"
                   />
                 </div>
                 <div>
                   <label className="block text-stone-500 mb-1">初始庫存 *</label>
                   <input
-                    type="number"
+                    type="text"
+                    inputMode="numeric"
                     required
-                    value={newProduct.stock}
-                    onChange={(e) => setNewProduct({ ...newProduct, stock: Number(e.target.value) })}
+                    value={newProductStockStr}
+                    onChange={(e) => {
+                      const cleaned = sanitizeNumericInput(e.target.value, false);
+                      setNewProductStockStr(cleaned);
+                      setNewProduct({
+                        ...newProduct,
+                        stock: cleaned === '' ? 0 : Math.max(0, Math.floor(Number(cleaned) || 0)),
+                      });
+                    }}
+                    placeholder="0"
                     className="w-full px-3 py-1.5 bg-stone-50 dark:bg-stone-950 border border-stone-300 dark:border-stone-700 rounded text-stone-900 dark:text-stone-100 font-mono"
                   />
                 </div>

@@ -276,6 +276,7 @@ export function matchesProductFilters(
   inStockOnly: boolean,
   shapeSubFilter: ShapeSubFilter = 'all'
 ): boolean {
+  if (product.hidden) return false;
   if (inStockOnly && product.stock <= 0) return false;
 
   if (meatFilter !== 'all') {
@@ -311,7 +312,8 @@ export function resolveHotShowcaseProducts(
   products: StoreProduct[],
   settings: StoreSettings
 ): StoreProduct[] {
-  const byId = new Map(products.map((p) => [p.id, p]));
+  const visible = products.filter((p) => !p.hidden);
+  const byId = new Map(visible.map((p) => [p.id, p]));
 
   if (Array.isArray(settings.featuredProductIds)) {
     const ordered = settings.featuredProductIds
@@ -322,7 +324,7 @@ export function resolveHotShowcaseProducts(
     }
   }
 
-  const flagged = products
+  const flagged = visible
     .filter((p) => p.featured)
     .sort((a, b) => (a.hotOrder ?? 999) - (b.hotOrder ?? 999));
 
@@ -332,5 +334,5 @@ export function resolveHotShowcaseProducts(
     .map((id) => byId.get(id))
     .filter((p): p is StoreProduct => Boolean(p));
 
-  return defaultResolved.length > 0 ? defaultResolved : sortCatalogProducts(products).slice(0, 6);
+  return defaultResolved.length > 0 ? defaultResolved : sortCatalogProducts(visible).slice(0, 6);
 }
