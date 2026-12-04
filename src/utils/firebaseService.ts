@@ -147,7 +147,7 @@ export function assertValidImageUrlForFirestore(url: string | undefined | null, 
 // ---------------------------------------------------------------------------
 
 const CATALOG_BUNDLE_DOC_ID = 'product_catalog_bundle';
-const STOREFRONT_CACHE_KEY = 'jy_storefront_catalog_cache_v4';
+const STOREFRONT_CACHE_KEY = 'jy_storefront_catalog_cache_v6';
 const STOREFRONT_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 export interface ProductCatalogBundle {
@@ -780,8 +780,30 @@ export const SHAPED_BAKKWA_V38_WEIGHT = '250g / 500g / 1kg';
 export const SHAPED_BAKKWA_V38_SPECS: { spec: string; price: number }[] = [
   { spec: '250g', price: 38 },
   { spec: '500g', price: 76 },
-  { spec: '1kg', price: 152 },
+  { spec: '1kg', price: 150 },
 ];
+const SHAPED_BAKKWA_1KG_V150_PRICE = 150;
+
+function withShapedBakKwa1kgPrice150(prod: StoreProduct): StoreProduct {
+  const existingSpecs = Array.isArray(prod.specs) && prod.specs.length > 0 ? prod.specs : SHAPED_BAKKWA_V38_SPECS;
+  let updated1kg = false;
+  const nextSpecs = existingSpecs.map((item) => {
+    const normalizedSpec = (item.spec || '').trim().toLowerCase().replace(/\s+/g, '');
+    if (normalizedSpec === '1kg' || normalizedSpec === '1000g') {
+      updated1kg = true;
+      return { ...item, price: SHAPED_BAKKWA_1KG_V150_PRICE };
+    }
+    return { ...item };
+  });
+  if (!updated1kg) {
+    nextSpecs.push({ spec: '1kg', price: SHAPED_BAKKWA_1KG_V150_PRICE });
+  }
+  return normalizeProductSpecConsistency({
+    ...prod,
+    hasWeightOptions: true,
+    specs: nextSpecs,
+  });
+}
 
 const FLAVOR_BAKKWA_V42_PRICE = 42;
 const FLAVOR_BAKKWA_V42_WEIGHT = '300g / 500g / 1kg';
@@ -790,6 +812,63 @@ const FLAVOR_BAKKWA_V42_SPECS = [
   { spec: '500g', price: 68 },
   { spec: '1kg', price: 136 },
 ];
+
+const FLOSS_250G_V30_PRICE = 30;
+const FLOSS_DEFAULT_SPECS: { spec: string; price: number }[] = [
+  { spec: '90g(罐)', price: 12 },
+  { spec: '180g', price: 18 },
+  { spec: '250g', price: 30 },
+];
+
+export function isTargetPorkOrChickenFloss(product: StoreProduct): boolean {
+  if (product.id === 'jy-floss-pork-90g' || product.id === 'jy-floss-chicken-90g') {
+    return false;
+  }
+  if (product.id === 'jy-floss-pork' || product.id === 'jy-floss-chicken') {
+    return true;
+  }
+  if (product.category !== 'floss') return false;
+  if (!Array.isArray(product.specs) || product.specs.length === 0) return false;
+  const has300gSpec = product.specs.some(
+    (s) => (s.spec || '').trim().toLowerCase().replace(/\s+/g, '') === '300g'
+  );
+  if (!has300gSpec) return false;
+  const text = `${product.nameZh || ''} ${product.nameEn || ''}`.toLowerCase();
+  return (
+    product.meatType === 'pork' ||
+    product.meatType === 'chicken' ||
+    text.includes('豬肉鬆') ||
+    text.includes('猪肉松') ||
+    text.includes('豬肉絲') ||
+    text.includes('雞肉鬆') ||
+    text.includes('鸡肉松') ||
+    text.includes('雞肉絲') ||
+    text.includes('pork floss') ||
+    text.includes('chicken floss')
+  );
+}
+
+function withFloss250gPrice30(prod: StoreProduct): StoreProduct {
+  const existingSpecs =
+    Array.isArray(prod.specs) && prod.specs.length > 0 ? prod.specs : FLOSS_DEFAULT_SPECS;
+  let replaced = false;
+  const nextSpecs = existingSpecs.map((item) => {
+    const normalizedSpec = (item.spec || '').trim().toLowerCase().replace(/\s+/g, '');
+    if (normalizedSpec === '300g' || normalizedSpec === '250g') {
+      replaced = true;
+      return { ...item, spec: '250g', price: FLOSS_250G_V30_PRICE };
+    }
+    return { ...item };
+  });
+  if (!replaced) {
+    nextSpecs.push({ spec: '250g', price: FLOSS_250G_V30_PRICE });
+  }
+  return normalizeProductSpecConsistency({
+    ...prod,
+    hasWeightOptions: true,
+    specs: nextSpecs,
+  });
+}
 
 export function isBlackPepperOrMalaBakKwa(product: StoreProduct): boolean {
   if (product.id === 'jy-bakkwa-black-pepper' || product.id === 'jy-bakkwa-spicy-mala') {
@@ -809,20 +888,26 @@ export function applyShapedBakKwaPricingIfNeeded(
   products: StoreProduct[],
   settings: StoreSettings
 ): StoreProduct[] {
-  if (settings.shapedBakKwaPriceV38Synced || products.length === 0) {
+  if (products.length === 0) {
     return products;
   }
-  return products.map((prod) =>
-    isShapedBakKwa(prod)
-      ? {
-          ...prod,
-          price: SHAPED_BAKKWA_V38_PRICE,
-          unitWeight: SHAPED_BAKKWA_V38_WEIGHT,
-          hasWeightOptions: true,
-          specs: SHAPED_BAKKWA_V38_SPECS.map((s) => ({ ...s })),
-        }
-      : prod
-  );
+  if (!settings.shapedBakKwaPriceV38Synced) {
+    return products.map((prod) =>
+      isShapedBakKwa(prod)
+        ? {
+            ...prod,
+            price: SHAPED_BAKKWA_V38_PRICE,
+            unitWeight: SHAPED_BAKKWA_V38_WEIGHT,
+            hasWeightOptions: true,
+            specs: SHAPED_BAKKWA_V38_SPECS.map((s) => ({ ...s })),
+          }
+        : prod
+    );
+  }
+  if (!settings.shapedBakKwa1kgV150Synced) {
+    return products.map((prod) => (isShapedBakKwa(prod) ? withShapedBakKwa1kgPrice150(prod) : prod));
+  }
+  return products;
 }
 
 export function applyFlavorBakKwaPricingAndNormalize(
@@ -846,6 +931,18 @@ export function applyFlavorBakKwaPricingAndNormalize(
   });
 }
 
+export function applyFloss250gPricingIfNeeded(
+  products: StoreProduct[],
+  settings: StoreSettings
+): StoreProduct[] {
+  if (settings.floss250gV30Synced || products.length === 0) {
+    return products;
+  }
+  return products.map((prod) =>
+    isTargetPorkOrChickenFloss(prod) ? withFloss250gPrice30(prod) : prod
+  );
+}
+
 export function mergePendingNewReleaseProducts(
   cloudProducts: StoreProduct[],
   cloudSettings: StoreSettings
@@ -863,7 +960,8 @@ export function mergePendingNewReleaseProducts(
 
   const combined = pendingAdd.length > 0 ? [...cloudProducts, ...pendingAdd] : cloudProducts;
   const withShapedPricing = applyShapedBakKwaPricingIfNeeded(combined, cloudSettings);
-  const withFlavorAndNormalized = applyFlavorBakKwaPricingAndNormalize(withShapedPricing, cloudSettings);
+  const withFlossPricing = applyFloss250gPricingIfNeeded(withShapedPricing, cloudSettings);
+  const withFlavorAndNormalized = applyFlavorBakKwaPricingAndNormalize(withFlossPricing, cloudSettings);
   return sortCatalogProducts(withFlavorAndNormalized);
 }
 
@@ -965,27 +1063,42 @@ export async function autoSyncShapedBakKwaPricingIfNeeded(
   products: StoreProduct[];
   settings: StoreSettings;
 } | null> {
+  const needsFullSync = !currentSettings.shapedBakKwaPriceV38Synced;
+  const needs1kg150Sync = !currentSettings.shapedBakKwa1kgV150Synced;
+
   if (
     !isAllowedAdminUser(auth.currentUser) ||
     currentProducts.length === 0 ||
-    currentSettings.shapedBakKwaPriceV38Synced
+    (!needsFullSync && !needs1kg150Sync)
   ) {
     return null;
   }
+
+  // Read live products directly from Firestore so we preserve any custom edits on non-1kg specs
+  const snapshot = await getDocs(collection(db, 'products'));
+  const liveProducts: StoreProduct[] = [];
+  snapshot.forEach((d) => liveProducts.push(d.data() as StoreProduct));
+  const sourceProducts = liveProducts.length > 0 ? liveProducts : currentProducts;
 
   const batch = writeBatch(db);
   const nowIso = new Date().toISOString();
   let updatedCount = 0;
 
-  const nextProducts = currentProducts.map((prod) => {
+  const nextProducts = sourceProducts.map((prod) => {
     if (!isShapedBakKwa(prod)) return prod;
     updatedCount += 1;
+    const baseUpdated: StoreProduct = needsFullSync
+      ? {
+          ...prod,
+          price: SHAPED_BAKKWA_V38_PRICE,
+          unitWeight: SHAPED_BAKKWA_V38_WEIGHT,
+          hasWeightOptions: true,
+          specs: SHAPED_BAKKWA_V38_SPECS.map((s) => ({ ...s })),
+        }
+      : withShapedBakKwa1kgPrice150(prod);
+
     const updatedProd: StoreProduct = {
-      ...prod,
-      price: SHAPED_BAKKWA_V38_PRICE,
-      unitWeight: SHAPED_BAKKWA_V38_WEIGHT,
-      hasWeightOptions: true,
-      specs: SHAPED_BAKKWA_V38_SPECS.map((s) => ({ ...s })),
+      ...baseUpdated,
       updatedAt: nowIso,
     };
     batch.set(
@@ -1006,11 +1119,86 @@ export async function autoSyncShapedBakKwaPricingIfNeeded(
   const nextSettings = sanitizeForFirestore<StoreSettings>({
     ...currentSettings,
     shapedBakKwaPriceV38Synced: true,
+    shapedBakKwa1kgV150Synced: true,
   });
 
   batch.set(
     doc(db, 'settings', SETTINGS_DOC_ID),
-    { shapedBakKwaPriceV38Synced: true },
+    {
+      shapedBakKwaPriceV38Synced: true,
+      shapedBakKwa1kgV150Synced: true,
+    },
+    { merge: true }
+  );
+  batch.set(
+    doc(db, 'settings', CATALOG_BUNDLE_DOC_ID),
+    buildCatalogBundlePayload(sortedNextProducts)
+  );
+  await batch.commit();
+  lastProductFetchUsedBundle = true;
+
+  return {
+    updatedCount,
+    products: sortedNextProducts,
+    settings: nextSettings,
+  };
+}
+
+export async function autoSyncFloss250gPricingIfNeeded(
+  currentProducts: StoreProduct[],
+  currentSettings: StoreSettings
+): Promise<{
+  updatedCount: number;
+  products: StoreProduct[];
+  settings: StoreSettings;
+} | null> {
+  if (
+    !isAllowedAdminUser(auth.currentUser) ||
+    currentProducts.length === 0 ||
+    currentSettings.floss250gV30Synced
+  ) {
+    return null;
+  }
+
+  const snapshot = await getDocs(collection(db, 'products'));
+  const liveProducts: StoreProduct[] = [];
+  snapshot.forEach((d) => liveProducts.push(d.data() as StoreProduct));
+  const sourceProducts = liveProducts.length > 0 ? liveProducts : currentProducts;
+
+  const batch = writeBatch(db);
+  const nowIso = new Date().toISOString();
+  let updatedCount = 0;
+
+  const nextProducts = sourceProducts.map((prod) => {
+    if (!isTargetPorkOrChickenFloss(prod)) return prod;
+    updatedCount += 1;
+    const updatedProd: StoreProduct = {
+      ...withFloss250gPrice30(prod),
+      updatedAt: nowIso,
+    };
+    batch.set(
+      doc(db, 'products', prod.id),
+      sanitizeForFirestore({
+        price: updatedProd.price,
+        unitWeight: updatedProd.unitWeight,
+        hasWeightOptions: true,
+        specs: updatedProd.specs,
+        updatedAt: nowIso,
+      }),
+      { merge: true }
+    );
+    return updatedProd;
+  });
+
+  const sortedNextProducts = sortCatalogProducts(nextProducts);
+  const nextSettings = sanitizeForFirestore<StoreSettings>({
+    ...currentSettings,
+    floss250gV30Synced: true,
+  });
+
+  batch.set(
+    doc(db, 'settings', SETTINGS_DOC_ID),
+    { floss250gV30Synced: true },
     { merge: true }
   );
   batch.set(
@@ -1154,7 +1342,9 @@ export async function restoreStarterProductsToFirestore(): Promise<{
         ...INITIAL_SETTINGS,
         autoSyncedProductIds: [...NEWLY_ADDED_PRODUCT_IDS],
         shapedBakKwaPriceV38Synced: true,
+        shapedBakKwa1kgV150Synced: true,
         flavorBakKwaPriceV42Synced: true,
+        floss250gV30Synced: true,
       });
       batch.set(doc(db, 'settings', SETTINGS_DOC_ID), initializedSettings);
     } else {
@@ -1206,7 +1396,9 @@ export async function resetCatalogToDefaultsInFirestore(): Promise<{
     ...INITIAL_SETTINGS,
     autoSyncedProductIds: [...NEWLY_ADDED_PRODUCT_IDS],
     shapedBakKwaPriceV38Synced: true,
+    shapedBakKwa1kgV150Synced: true,
     flavorBakKwaPriceV42Synced: true,
+    floss250gV30Synced: true,
   });
   for (const o of INITIAL_ORDERS) {
     await createCustomerOrderInFirestore(o);

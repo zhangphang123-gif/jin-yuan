@@ -58,6 +58,7 @@ import {
   autoSyncNewReleaseProductsIfNeeded,
   autoSyncShapedBakKwaPricingIfNeeded,
   autoSyncFlavorBakKwaAndNormalizeIfNeeded,
+  autoSyncFloss250gPricingIfNeeded,
   resetCatalogToDefaultsInFirestore,
   onAdminAuthStateChanged,
   adminLogout,
@@ -119,6 +120,7 @@ export default function App() {
   const hasAutoSyncedNewReleaseRef = useRef(false);
   const hasAutoSyncedShapedPriceRef = useRef(false);
   const hasAutoSyncedFlavorPriceRef = useRef(false);
+  const hasAutoSyncedFlossPriceRef = useRef(false);
   const hasAutoBuiltBundleRef = useRef(false);
   const loadedOrdersForUidRef = useRef<string | null>(null);
   const adminUserRef = useRef<User | null>(null);
@@ -358,7 +360,7 @@ export default function App() {
       });
   }, [isAuthReady, adminUser, isLoadingCloudData, products, settings]);
 
-  // 4A. One-time background batch write updating all shaped Bak Kwa to 250g RM 38 / 500g RM 76 / 1kg RM 152
+  // 4A. One-time background batch write updating all shaped Bak Kwa to 250g RM 38 / 500g RM 76 / 1kg RM 150
   useEffect(() => {
     if (
       !isAuthReady ||
@@ -366,7 +368,7 @@ export default function App() {
       isLoadingCloudData ||
       products.length === 0 ||
       hasAutoSyncedShapedPriceRef.current ||
-      settings.shapedBakKwaPriceV38Synced
+      (settings.shapedBakKwaPriceV38Synced && settings.shapedBakKwa1kgV150Synced)
     ) {
       return;
     }
@@ -412,6 +414,34 @@ export default function App() {
       })
       .catch((err) => {
         console.warn('Auto-sync of flavor Bak Kwa pricing & spec normalization skipped:', err);
+      });
+  }, [isAuthReady, adminUser, isLoadingCloudData, products, settings]);
+
+  // 4A3. One-time background batch write updating Pork & Chicken Floss 300g -> 250g RM 30
+  useEffect(() => {
+    if (
+      !isAuthReady ||
+      !adminUser ||
+      isLoadingCloudData ||
+      products.length === 0 ||
+      hasAutoSyncedFlossPriceRef.current ||
+      settings.floss250gV30Synced
+    ) {
+      return;
+    }
+
+    hasAutoSyncedFlossPriceRef.current = true;
+    autoSyncFloss250gPricingIfNeeded(productsRef.current, settingsRef.current)
+      .then((res) => {
+        if (!res) return;
+        productsRef.current = res.products;
+        settingsRef.current = res.settings;
+        setProducts(res.products);
+        setSettings(res.settings);
+        writeStorefrontCache(res.products, res.settings);
+      })
+      .catch((err) => {
+        console.warn('Auto-sync of pork/chicken floss 250g pricing skipped:', err);
       });
   }, [isAuthReady, adminUser, isLoadingCloudData, products, settings]);
 

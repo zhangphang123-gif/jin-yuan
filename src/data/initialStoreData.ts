@@ -265,7 +265,7 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     specs: [
       { spec: '250g', price: 38 },
       { spec: '500g', price: 76 },
-      { spec: '1kg', price: 152 },
+      { spec: '1kg', price: 150 },
     ],
   },
   {
@@ -292,7 +292,7 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     specs: [
       { spec: '250g', price: 38 },
       { spec: '500g', price: 76 },
-      { spec: '1kg', price: 152 },
+      { spec: '1kg', price: 150 },
     ],
   },
   {
@@ -319,7 +319,7 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     specs: [
       { spec: '250g', price: 38 },
       { spec: '500g', price: 76 },
-      { spec: '1kg', price: 152 },
+      { spec: '1kg', price: 150 },
     ],
   },
   {
@@ -346,7 +346,7 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     specs: [
       { spec: '250g', price: 38 },
       { spec: '500g', price: 76 },
-      { spec: '1kg', price: 152 },
+      { spec: '1kg', price: 150 },
     ],
   },
   {
@@ -373,7 +373,7 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     specs: [
       { spec: '250g', price: 38 },
       { spec: '500g', price: 76 },
-      { spec: '1kg', price: 152 },
+      { spec: '1kg', price: 150 },
     ],
   },
   {
@@ -400,7 +400,7 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     specs: [
       { spec: '250g', price: 38 },
       { spec: '500g', price: 76 },
-      { spec: '1kg', price: 152 },
+      { spec: '1kg', price: 150 },
     ],
   },
   {
@@ -427,7 +427,7 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     specs: [
       { spec: '250g', price: 38 },
       { spec: '500g', price: 76 },
-      { spec: '1kg', price: 152 },
+      { spec: '1kg', price: 150 },
     ],
   },
   {
@@ -454,7 +454,7 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     specs: [
       { spec: '250g', price: 38 },
       { spec: '500g', price: 76 },
-      { spec: '1kg', price: 152 },
+      { spec: '1kg', price: 150 },
     ],
   },
 
@@ -471,7 +471,7 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     meatType: 'pork',
     price: 12,
     stock: 120,
-    unitWeight: '90g(罐) / 180g / 300g',
+    unitWeight: '90g(罐) / 180g / 250g',
     image: IMG_FLOSS,
     images: [IMG_FLOSS, IMG_HERITAGE_TRAYS, IMG_BAKKWA_SLICES],
     descriptionZh: '錦源人氣招牌豬肉絲／豬肉鬆！老師傅慢火焙炒至金黃酥脆，絲絲蓬鬆香酥不油膩，配粥、夾麵包或零嘴皆宜。',
@@ -485,7 +485,7 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     specs: [
       { spec: '90g(罐)', price: 12 },
       { spec: '180g', price: 18 },
-      { spec: '300g', price: 36 },
+      { spec: '250g', price: 30 },
     ],
   },
   {
@@ -498,7 +498,7 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     meatType: 'chicken',
     price: 12,
     stock: 110,
-    unitWeight: '90g(罐) / 180g / 300g',
+    unitWeight: '90g(罐) / 180g / 250g',
     image: IMG_FLOSS,
     images: [IMG_FLOSS, IMG_BAKKWA_CHARCOAL, IMG_HERITAGE_TRAYS],
     descriptionZh: '錦源人氣招牌雞肉絲／雞肉鬆！新鮮雞肉慢工細炒，口感酥鬆輕脆、清甜不膩，老少咸宜的古早佐餐佳品。',
@@ -512,7 +512,7 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     specs: [
       { spec: '90g(罐)', price: 12 },
       { spec: '180g', price: 18 },
-      { spec: '300g', price: 36 },
+      { spec: '250g', price: 30 },
     ],
   },
   {

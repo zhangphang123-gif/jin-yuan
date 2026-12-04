@@ -207,7 +207,9 @@ export interface StoreSettings {
   catalogSeedVersion?: number;
   autoSyncedProductIds?: string[];
   shapedBakKwaPriceV38Synced?: boolean;
+  shapedBakKwa1kgV150Synced?: boolean;
   flavorBakKwaPriceV42Synced?: boolean;
+  floss250gV30Synced?: boolean;
   categories?: CategoryDefinition[];
   cloudinaryCloudName?: string;
   cloudinaryUploadPreset?: string;
