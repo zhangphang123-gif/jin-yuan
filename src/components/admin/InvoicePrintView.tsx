@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { StoreOrder, StoreSettings } from '../../types/store';
+import { splitOrderFreeGifts } from '../../utils/promoRules';
 import { Printer, X, Download, Loader2, Check } from 'lucide-react';
 import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
@@ -251,6 +252,23 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
                 <td className="p-2.5 text-right font-mono">RM {item.price}</td>
                 <td className="p-2.5 text-right font-mono font-bold">
                   RM {item.price * item.quantity}
+                </td>
+              </tr>
+            ))}
+            {splitOrderFreeGifts(order.freeGiftName).map((gift, gIdx) => (
+              <tr key={`gift-${gIdx}`} className="border-b border-amber-200 bg-amber-50/70">
+                <td className="p-2.5 font-mono text-amber-800 font-bold">🎁</td>
+                <td className="p-2.5 font-mono font-bold text-amber-900">FREE-GIFT</td>
+                <td className="p-2.5">
+                  <div className="font-bold text-emerald-900">【隨單免費贈品】{gift}</div>
+                  <div className="text-[11px] text-amber-800">配貨請務必隨箱附上</div>
+                </td>
+                <td className="p-2.5 text-center font-mono font-bold text-sm text-emerald-800">
+                  隨箱附贈
+                </td>
+                <td className="p-2.5 text-right font-mono text-emerald-800">RM 0</td>
+                <td className="p-2.5 text-right font-mono font-bold text-emerald-800">
+                  免費贈送
                 </td>
               </tr>
             ))}

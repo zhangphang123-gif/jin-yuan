@@ -29,10 +29,10 @@ import {
 } from 'lucide-react';
 import { exportOrdersToCsv, exportWeeklySalesSummaryToCsv } from '../../utils/orderCsvExport';
 import {
-  formatWhatsAppPhone,
   formatOrderFollowUpMessage,
   generateShippedFollowUpWhatsAppLink,
 } from '../../utils/whatsapp';
+import { splitOrderFreeGifts } from '../../utils/promoRules';
 
 interface OrdersTableProps {
   orders: StoreOrder[];
@@ -243,22 +243,19 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
       const matchPhone = order.customer.phone.toLowerCase().includes(q);
       const matchAddress = order.customer.address.toLowerCase().includes(q);
       const matchRef = `${order.referralName || ''} ${order.referralCode || ''}`.toLowerCase().includes(q);
-      if (!matchId && !matchName && !matchPhone && !matchAddress && !matchRef) return false;
+      const matchItems = order.items.some((i) =>
+        `${i.productName} ${i.unitWeight} ${i.sku}`.toLowerCase().includes(q)
+      );
+      const matchGift = (order.freeGiftName || '').toLowerCase().includes(q);
+      if (!matchId && !matchName && !matchPhone && !matchAddress && !matchRef && !matchItems && !matchGift) {
+        return false;
+      }
     }
     return true;
   });
 
   const buildCustomerWhatsAppHref = (order: StoreOrder) => {
-    const cleanPhone = formatWhatsAppPhone(order.customer.phone);
-    if (order.status === 'shipped') {
-      return generateShippedFollowUpWhatsAppLink(order, settings);
-    }
-    const msg = encodeURIComponent(
-      `您好 ${order.customer.name}！我們是【${settings.storeName}】。關於您的訂單 #${order.id}（金額 RM ${order.total}），我們正在跟進安排中。如有任何問題歡迎隨時回覆！`
-    );
-    return cleanPhone
-      ? `https://wa.me/${cleanPhone}?text=${msg}`
-      : `https://wa.me/?text=${msg}`;
+    return generateShippedFollowUpWhatsAppLink(order, settings);
   };
 
   const openOrderDetails = (order: StoreOrder) => {
@@ -808,7 +805,7 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
                 <th className="py-3 px-4">訂單編號</th>
                 <th className="py-3 px-4">進單日期與時間</th>
                 <th className="py-3 px-4">顧客姓名 / 聯絡方式</th>
-                <th className="py-3 px-4">商品品項</th>
+                <th className="py-3 px-4 min-w-[260px]">配貨明細（商品與贈品）</th>
                 <th className="py-3 px-4">總金額</th>
                 <th className="py-3 px-4">狀態管理</th>
                 <th className="py-3 px-4">出貨資訊</th>
@@ -831,13 +828,15 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
                     minute: '2-digit',
                   });
 
+                  const freeGifts = splitOrderFreeGifts(order.freeGiftName);
+
                   return (
                     <tr
                       key={order.id}
-                      className="hover:bg-stone-50/70 dark:hover:bg-stone-800/40 transition-colors"
+                      className="hover:bg-stone-50/70 dark:hover:bg-stone-800/40 transition-colors align-top"
                     >
                       {/* Order ID */}
-                      <td className="py-3.5 px-4 font-mono font-bold text-stone-900 dark:text-stone-100">
+                      <td className="py-3.5 px-4 font-mono font-bold text-stone-900 dark:text-stone-100 whitespace-nowrap">
                         #{order.id}
                       </td>
 
@@ -873,13 +872,55 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
                         </div>
                       </td>
 
-                      {/* Items Brief */}
-                      <td className="py-3.5 px-4">
-                        <div className="text-stone-800 dark:text-stone-200 truncate max-w-xs">
-                          {order.items.map((i) => `${i.productName} ×${i.quantity}`).join('，')}
+                      {/* Full Packing Items & Free Gifts List (配貨明細) */}
+                      <td className="py-3.5 px-4 min-w-[260px] max-w-sm">
+                        <div className="space-y-1">
+                          {order.items.map((item, itemIdx) => (
+                            <div
+                              key={`${order.id}-item-${itemIdx}`}
+                              className="flex items-start justify-between gap-2 text-[11px] leading-snug py-0.5 border-b border-stone-100/80 dark:border-stone-800/60 last:border-b-0"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-semibold text-stone-900 dark:text-stone-100">
+                                  {item.productName}
+                                </span>
+                                {item.unitWeight && (
+                                  <span className="ml-1.5 inline-block px-1.5 py-0.2 rounded bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 font-mono text-[10px]">
+                                    {item.unitWeight}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-mono font-bold text-red-800 dark:text-amber-300 shrink-0">
+                                × {item.quantity}
+                              </span>
+                            </div>
+                          ))}
                         </div>
-                        <div className="text-[11px] text-stone-400">
-                          共 {order.items.reduce((a, b) => a + b.quantity, 0)} 件商品
+
+                        {freeGifts.length > 0 && (
+                          <div className="mt-2 p-2 rounded-lg bg-amber-50 dark:bg-amber-950/45 border border-amber-300 dark:border-amber-800 space-y-1">
+                            <div className="flex items-center gap-1 text-[10px] font-bold text-amber-900 dark:text-amber-300">
+                              <Gift className="w-3 h-3 text-red-700 dark:text-amber-400 shrink-0" />
+                              <span>隨單贈品（配貨必附）：</span>
+                            </div>
+                            {freeGifts.map((gift, gIdx) => (
+                              <div
+                                key={`${order.id}-gift-${gIdx}`}
+                                className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 leading-snug pl-4"
+                              >
+                                • {gift}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="text-[10px] text-stone-400 mt-1.5 flex items-center gap-1.5">
+                          <span>共 {order.items.reduce((a, b) => a + b.quantity, 0)} 件購買商品</span>
+                          {freeGifts.length > 0 && (
+                            <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                              · 含 {freeGifts.length} 項贈品
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -1305,22 +1346,58 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
                 </div>
               )}
 
-              <div className="space-y-2">
-                <span className="font-semibold block">訂購商品列表：</span>
-                {activeViewingOrder.items.map((i, idx) => (
-                  <div key={idx} className="flex justify-between py-1 border-b border-stone-100 dark:border-stone-800">
-                    <span>{i.productName} ({i.unitWeight}) × {i.quantity}</span>
-                    <span className="font-mono">RM {i.price * i.quantity}</span>
+              <div className="p-3.5 bg-stone-50 dark:bg-stone-950 rounded-xl border border-stone-200 dark:border-stone-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-stone-900 dark:text-stone-100">
+                    📦 配貨明細（購買商品 ＆ 隨單贈品）
+                  </span>
+                  <span className="text-[11px] font-mono text-stone-500">
+                    共 {activeViewingOrder.items.reduce((a, b) => a + b.quantity, 0)} 件商品
+                  </span>
+                </div>
+
+                <div className="divide-y divide-stone-200/70 dark:divide-stone-800">
+                  {activeViewingOrder.items.map((i, idx) => (
+                    <div key={idx} className="flex items-center justify-between gap-2 py-1.5">
+                      <div>
+                        <span className="font-semibold text-stone-900 dark:text-stone-100">
+                          {i.productName}
+                        </span>
+                        <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-stone-200/80 dark:bg-stone-800 text-stone-700 dark:text-stone-300 font-mono text-[10px]">
+                          {i.unitWeight}
+                        </span>
+                        <span className="ml-1.5 font-mono font-bold text-red-800 dark:text-amber-300">
+                          × {i.quantity}
+                        </span>
+                      </div>
+                      <span className="font-mono font-semibold shrink-0">RM {i.price * i.quantity}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {splitOrderFreeGifts(activeViewingOrder.freeGiftName).length > 0 && (
+                  <div className="mt-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/45 border border-amber-300 dark:border-amber-800 space-y-1">
+                    <div className="flex items-center gap-1.5 font-bold text-amber-900 dark:text-amber-300">
+                      <Gift className="w-3.5 h-3.5 text-red-700 dark:text-amber-400 shrink-0" />
+                      <span>隨單免費贈品（請務必隨箱配貨）：</span>
+                    </div>
+                    {splitOrderFreeGifts(activeViewingOrder.freeGiftName).map((gift, gIdx) => (
+                      <div key={gIdx} className="flex items-center justify-between gap-2 pl-5 text-emerald-800 dark:text-emerald-300 font-bold">
+                        <span>• {gift}</span>
+                        <span className="font-mono text-[11px] shrink-0">RM 0 贈送</span>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
+
                 {activeViewingOrder.discount > 0 && (
-                  <div className="flex justify-between text-red-700 dark:text-red-400">
+                  <div className="flex justify-between text-red-700 dark:text-red-400 pt-1">
                     <span>優惠折扣 ({activeViewingOrder.appliedPromoCode || 'Promo'})：</span>
                     <span className="font-mono">-RM {activeViewingOrder.discount}</span>
                   </div>
                 )}
-                <div className="flex justify-between font-bold pt-1">
-                  <span>總計金額：</span>
+                <div className="flex justify-between font-bold pt-2 border-t border-stone-200 dark:border-stone-800">
+                  <span>實付總計金額：</span>
                   <span className="font-mono text-amber-800 dark:text-amber-400">RM {activeViewingOrder.total}</span>
                 </div>
               </div>
@@ -1383,6 +1460,36 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
                 <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-md border ${statusConfigs[activePreviewOrder.status].color}`}>
                   {statusConfigs[activePreviewOrder.status].label}
                 </span>
+              </div>
+
+              {/* Packing Check Summary (商品與贈品核對) */}
+              <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/80 space-y-1.5">
+                <div className="font-bold text-stone-800 dark:text-stone-100">
+                  📦 本單配貨核對（已自動帶入下方 WhatsApp 訊息）：
+                </div>
+                <div className="space-y-0.5 text-[11px] text-stone-700 dark:text-stone-200">
+                  {activePreviewOrder.items.map((item, idx) => (
+                    <div key={idx} className="flex justify-between gap-2">
+                      <span>• {item.productName} ({item.unitWeight})</span>
+                      <span className="font-mono font-bold text-red-800 dark:text-amber-300 shrink-0">
+                        × {item.quantity}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {splitOrderFreeGifts(activePreviewOrder.freeGiftName).length > 0 && (
+                  <div className="pt-1.5 mt-1 border-t border-amber-200/80 dark:border-amber-800/60 space-y-0.5">
+                    <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                      <Gift className="w-3.5 h-3.5 shrink-0" />
+                      <span>隨單免費贈品：</span>
+                    </div>
+                    {splitOrderFreeGifts(activePreviewOrder.freeGiftName).map((gift, gIdx) => (
+                      <div key={gIdx} className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 pl-4">
+                        • {gift}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Quick Tracking Number Input */}

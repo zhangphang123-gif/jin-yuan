@@ -1,5 +1,6 @@
 import { StoreOrder, StoreSettings } from '../types/store';
 import { orderContainsWholeRoastPig } from './deliveryRules';
+import { splitOrderFreeGifts } from './promoRules';
 
 export function formatWhatsAppOrderMessage(
   order: StoreOrder,
@@ -170,9 +171,20 @@ export function formatShippedFollowUpMessage(
     .map((item) => `• ${item.productName} (${item.unitWeight}) × ${item.quantity}`)
     .join('\n');
 
+  const freeGifts = splitOrderFreeGifts(order.freeGiftName);
+  const freeGiftSection =
+    freeGifts.length > 0
+      ? `\n🎁 *隨單免費贈品（已隨箱附上）:*\n${freeGifts.map((gift) => `• ${gift}`).join('\n')}`
+      : '';
+
   const trackingLine = tracking
     ? `📦 *快遞追蹤單號 (Tracking No.):* ${tracking}`
     : `📦 *快遞追蹤單號 (Tracking No.):* 待更新（我們將盡快補上最新物流單號）`;
+
+  const verifyNote =
+    freeGifts.length > 0
+      ? '您可使用上方單號查詢最新配送進度。收到包裹後請核對商品與隨箱贈品，如有任何問題，或想再次回購傳統炭烤肉乾與年餅，歡迎隨時回覆此 WhatsApp 訊息聯繫我們！感謝您的支持 🙏'
+      : '您可使用上方單號查詢最新配送進度。收到包裹後如有任何問題，或想再次回購傳統炭烤肉乾與年餅，歡迎隨時回覆此 WhatsApp 訊息聯繫我們！感謝您的支持 🙏';
 
   return `您好 ${order.customer.name}！我們是【${settings.storeName}】🔥
 
@@ -181,9 +193,9 @@ export function formatShippedFollowUpMessage(
 ${trackingLine}
 📍 *收件地址:* ${order.customer.address}${order.customer.postalCode ? ` (${order.customer.postalCode})` : ''}
 🛍️ *訂購商品:*
-${itemsSummary}
+${itemsSummary}${freeGiftSection}
 
-您可使用上方單號查詢最新配送進度。收到包裹後如有任何問題，或想再次回購傳統炭烤肉乾與年餅，歡迎隨時回覆此 WhatsApp 訊息聯繫我們！感謝您的支持 🙏`;
+${verifyNote}`;
 }
 
 export function formatOrderFollowUpMessage(
@@ -199,6 +211,12 @@ export function formatOrderFollowUpMessage(
   const itemsSummary = order.items
     .map((item) => `• ${item.productName} (${item.unitWeight}) × ${item.quantity}`)
     .join('\n');
+
+  const freeGifts = splitOrderFreeGifts(order.freeGiftName);
+  const freeGiftSection =
+    freeGifts.length > 0
+      ? `\n🎁 *隨單免費贈品:*\n${freeGifts.map((gift) => `• ${gift}`).join('\n')}`
+      : '';
 
   const statusPrompt =
     order.status === 'confirmed'
@@ -216,7 +234,7 @@ export function formatOrderFollowUpMessage(
 關於您的訂單 *#${order.id}*（實付金額 RM ${order.total}），${statusPrompt}${trackingSection}
 📍 *收件地址:* ${order.customer.address}${order.customer.postalCode ? ` (${order.customer.postalCode})` : ''}
 🛍️ *訂購商品:*
-${itemsSummary}
+${itemsSummary}${freeGiftSection}
 
 如有任何需要調整或疑問，歡迎隨時回覆此 WhatsApp 訊息聯繫我們 🙏`;
 }

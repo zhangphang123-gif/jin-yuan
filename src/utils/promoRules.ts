@@ -119,3 +119,15 @@ export function getBakKwa500gPromoSummary(
     giftLabel,
   };
 }
+
+/**
+ * Splits a combined order.freeGiftName string (joined by " + ") into individual gift items
+ * for clean display in admin packing lists, packing slip PDFs, and WhatsApp notifications.
+ */
+export function splitOrderFreeGifts(freeGiftName?: string | null): string[] {
+  if (!freeGiftName) return [];
+  return freeGiftName
+    .split(/\s+\+\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
