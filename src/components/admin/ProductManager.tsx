@@ -1986,6 +1986,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
                     <option value="chicken">🐔 雞肉類 Chicken</option>
                     <option value="duck">🦆 鴨肉 Duck</option>
                     <option value="cookies">🍪 年餅小吃 Cookies</option>
+                    <option value="tea">🍵 茗茶系列 Artisan Tea</option>
                     <option value="seasonal">🎋 節慶限定 Seasonal</option>
                   </select>
                 </div>

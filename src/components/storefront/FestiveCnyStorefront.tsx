@@ -14,6 +14,7 @@ import {
   isWholeRoastPigVariant,
   isHalfRoastPigVariant,
 } from '../../utils/deliveryRules';
+import { isBannerSlideExpired } from '../../utils/promoRules';
 import {
   CategoryFilterOption,
   MeatFilterOption,
@@ -112,7 +113,10 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
   // Ensure Monumental Hero Banner uses admin bannerSlides, enhanced with CNY festive banquet lead if no custom pure-image slides exist
   const festiveBannerSlides = useMemo<BannerSlide[]>(() => {
     const activeAdminSlides = (settings.bannerSlides || []).filter(
-      (s) => s.active !== false && (showSeasonal || s.ctaTarget !== 'seasonal')
+      (s) =>
+        s.active !== false &&
+        !isBannerSlideExpired(s) &&
+        (showSeasonal || s.ctaTarget !== 'seasonal')
     );
     if (activeAdminSlides.length > 0) {
       return activeAdminSlides;
@@ -429,6 +433,7 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
               { label: t('古法炭烤豬 / 雞肉乾', 'Charcoal Bak Kwa'), action: () => { handleSelectCategory('bakkwa'); scrollToSection('cny-catalog'); } },
               { label: t('吉祥造型迎春肉乾', 'Auspicious Shaped Bak Kwa'), action: () => { handleSelectCategory('shaped'); scrollToSection('cny-catalog'); } },
               { label: t('新春手工鳳梨酥＆年餅', 'Artisan CNY Cookies'), action: () => { handleSelectCategory('cookies'); scrollToSection('cny-catalog'); } },
+              { label: t('精選古法茗茶＆茶餅', 'Artisan Tea Cakes'), action: () => { handleSelectCategory('tea'); scrollToSection('cny-catalog'); } },
               ...(showSeasonal
                 ? [{ label: t('歲時節慶限定點心', 'Seasonal Exclusives'), action: () => scrollToSection('cny-seasonal') }]
                 : []),
@@ -663,6 +668,7 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
                     { id: 'chicken', label: t('雞肉系列', 'Chicken') },
                     { id: 'duck', label: t('燒鴨燒臘', 'Duck') },
                     { id: 'cookies', label: t('手工年餅', 'Cookies') },
+                    { id: 'tea', label: t('茗茶系列', 'Tea') },
                     ...(showSeasonal ? [{ id: 'seasonal' as MeatFilterOption, label: t('節慶限定', 'Seasonal') }] : []),
                   ] as { id: MeatFilterOption; label: string }[]
                 ).map((m) => (

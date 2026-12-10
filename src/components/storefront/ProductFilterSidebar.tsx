@@ -59,6 +59,7 @@ export const ProductFilterSidebar: React.FC<ProductFilterSidebarProps> = ({
     { id: 'chicken', labelZh: '雞肉嚴選', labelEn: 'Chicken', subZh: '雞肉乾・雞肉鬆・燒雞', subEn: 'Chicken Bak Kwa, Floss', emoji: '🐔' },
     { id: 'duck', labelZh: '鴨肉／燒鴨', labelEn: 'Duck', subZh: '傳統脆皮燒鴨', subEn: 'Roast Duck', emoji: '🦆' },
     { id: 'cookies', labelZh: '年餅小吃', labelEn: 'Cookies', subZh: '杏仁・花生・鳳梨酥・雞絲卷', subEn: 'CNY Cookies & Rolls', emoji: '🍪' },
+    { id: 'tea', labelZh: '茗茶系列', labelEn: 'Artisan Tea', subZh: '傳統古法茶餅・醇厚解膩', subEn: 'Artisan Tea Cakes', emoji: '🍵' },
     ...(showSeasonal
       ? [{ id: 'seasonal' as MeatFilterOption, labelZh: '節慶限定', labelEn: 'Seasonal', subZh: '端午五香肉粽・中秋月餅', subEn: 'Zongzi & Mooncakes', emoji: '🎋' }]
       : []),

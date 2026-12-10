@@ -24,7 +24,13 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import { StoreProduct, StoreOrder, StoreSettings, OrderStatus, StoreReferral, OrderStockSyncResult } from '../types/store';
 import { INITIAL_PRODUCTS, INITIAL_ORDERS, INITIAL_SETTINGS } from '../data/initialStoreData';
-import { isShapedBakKwa, sortCatalogProducts } from './productFilters';
+import { DEFAULT_STORE_CATEGORIES, isShapedBakKwa, sortCatalogProducts } from './productFilters';
+import {
+  BAKKWA_500G_PROMO_BANNER_SLIDE,
+  BAKKWA_500G_PROMO_ID,
+  BAKKWA_500G_PROMO_TICKER_ZH,
+  isBakKwa500gFlossPromoActive,
+} from './promoRules';
 
 // Initialize primary Firestore/Admin Firebase App safely (specifically [DEFAULT], isolated from 'sheets-oauth')
 const app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
@@ -147,7 +153,7 @@ export function assertValidImageUrlForFirestore(url: string | undefined | null, 
 // ---------------------------------------------------------------------------
 
 const CATALOG_BUNDLE_DOC_ID = 'product_catalog_bundle';
-const STOREFRONT_CACHE_KEY = 'jy_storefront_catalog_cache_v6';
+const STOREFRONT_CACHE_KEY = 'jy_storefront_catalog_cache_v8';
 const STOREFRONT_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 export interface ProductCatalogBundle {
@@ -714,7 +720,7 @@ export async function fetchStoreSettingsFromFirestore(forceServer = false): Prom
       }
 
       const raw = snapshot.data() as StoreSettings;
-      return {
+      const mergedBase: StoreSettings = {
         ...INITIAL_SETTINGS,
         ...raw,
         promoCodes:
@@ -730,6 +736,7 @@ export async function fetchStoreSettingsFromFirestore(forceServer = false): Prom
             ? raw.categories
             : INITIAL_SETTINGS.categories,
       };
+      return applyBakKwa500gPromoBannerIfNeeded(mergedBase);
     } catch (err) {
       handleFirestoreError(err, OperationType.GET, path);
     }
@@ -773,7 +780,37 @@ export async function saveStoreSettingsToFirestore(
   }
 }
 
-export const NEWLY_ADDED_PRODUCT_IDS = ['jy-floss-pork-90g', 'jy-floss-chicken-90g'] as const;
+export function applyBakKwa500gPromoBannerIfNeeded(settings: StoreSettings): StoreSettings {
+  if (settings.bakkwa500gPromoBannerSynced || !isBakKwa500gFlossPromoActive()) {
+    return settings;
+  }
+
+  const currentSlides = Array.isArray(settings.bannerSlides) ? [...settings.bannerSlides] : [];
+  const hasPromoSlide = currentSlides.some((s) => s.id === BAKKWA_500G_PROMO_ID);
+  const nextSlides = hasPromoSlide
+    ? currentSlides
+    : [{ ...BAKKWA_500G_PROMO_BANNER_SLIDE }, ...currentSlides];
+
+  const currentTickers = Array.isArray(settings.promoAnnouncements)
+    ? [...settings.promoAnnouncements]
+    : [];
+  const hasPromoTicker = currentTickers.some((t) => t.includes('500g') && t.includes('2 月 28'));
+  const nextTickers = hasPromoTicker
+    ? currentTickers
+    : [BAKKWA_500G_PROMO_TICKER_ZH, ...currentTickers];
+
+  return {
+    ...settings,
+    bannerSlides: nextSlides,
+    promoAnnouncements: nextTickers,
+  };
+}
+
+export const NEWLY_ADDED_PRODUCT_IDS = [
+  'jy-floss-pork-90g',
+  'jy-floss-chicken-90g',
+  'jy-tea-cake',
+] as const;
 
 export const SHAPED_BAKKWA_V38_PRICE = 38;
 export const SHAPED_BAKKWA_V38_WEIGHT = '250g / 500g / 1kg';
@@ -1231,8 +1268,11 @@ export async function autoSyncNewReleaseProductsIfNeeded(
   const pendingCheckIds = (NEWLY_ADDED_PRODUCT_IDS as readonly string[]).filter(
     (id) => !syncedSet.has(id)
   );
+  const needsTeaCategorySync = !currentSettings.teaSeriesSynced;
+  const needsPromoBannerSync =
+    !currentSettings.bakkwa500gPromoBannerSynced && isBakKwa500gFlossPromoActive();
 
-  if (pendingCheckIds.length === 0) {
+  if (pendingCheckIds.length === 0 && !needsTeaCategorySync && !needsPromoBannerSync) {
     return null;
   }
 
@@ -1271,13 +1311,61 @@ export async function autoSyncNewReleaseProductsIfNeeded(
   const nextSyncedIds = Array.from(
     new Set([...(currentSettings.autoSyncedProductIds || []), ...NEWLY_ADDED_PRODUCT_IDS])
   );
+
+  // Ensure the new Tea series category is persisted in settings.categories if missing
+  let nextCategories = currentSettings.categories;
+  if (needsTeaCategorySync) {
+    const baseCategories =
+      Array.isArray(currentSettings.categories) && currentSettings.categories.length > 0
+        ? [...currentSettings.categories]
+        : [...DEFAULT_STORE_CATEGORIES];
+    if (!baseCategories.some((cat) => cat.id === 'tea')) {
+      const defaultTea = DEFAULT_STORE_CATEGORIES.find((cat) => cat.id === 'tea');
+      if (defaultTea) {
+        const seasonalIdx = baseCategories.findIndex((cat) => cat.id === 'seasonal');
+        if (seasonalIdx >= 0) {
+          baseCategories.splice(seasonalIdx, 0, { ...defaultTea });
+        } else {
+          baseCategories.push({ ...defaultTea });
+        }
+      }
+      nextCategories = baseCategories.map((cat, idx) => ({ ...cat, sortOrder: idx + 1 }));
+    } else {
+      nextCategories = baseCategories;
+    }
+  }
+
+  const promoAppliedSettings = needsPromoBannerSync
+    ? applyBakKwa500gPromoBannerIfNeeded(currentSettings)
+    : currentSettings;
+
   const nextSettings = sanitizeForFirestore<StoreSettings>({
-    ...currentSettings,
+    ...promoAppliedSettings,
     autoSyncedProductIds: nextSyncedIds,
+    teaSeriesSynced: true,
+    bakkwa500gPromoBannerSynced: needsPromoBannerSync
+      ? true
+      : currentSettings.bakkwa500gPromoBannerSynced,
+    ...(nextCategories ? { categories: nextCategories } : {}),
   });
 
   const sortedNextProducts = sortCatalogProducts(Array.from(existingMap.values()));
-  batch.set(doc(db, 'settings', SETTINGS_DOC_ID), { autoSyncedProductIds: nextSyncedIds }, { merge: true });
+  batch.set(
+    doc(db, 'settings', SETTINGS_DOC_ID),
+    sanitizeForFirestore({
+      autoSyncedProductIds: nextSyncedIds,
+      teaSeriesSynced: true,
+      ...(needsPromoBannerSync
+        ? {
+            bakkwa500gPromoBannerSynced: true,
+            bannerSlides: promoAppliedSettings.bannerSlides,
+            promoAnnouncements: promoAppliedSettings.promoAnnouncements,
+          }
+        : {}),
+      ...(nextCategories ? { categories: nextCategories } : {}),
+    }),
+    { merge: true }
+  );
   batch.set(doc(db, 'settings', CATALOG_BUNDLE_DOC_ID), buildCatalogBundlePayload(sortedNextProducts));
   await batch.commit();
   lastProductFetchUsedBundle = true;
@@ -1345,6 +1433,8 @@ export async function restoreStarterProductsToFirestore(): Promise<{
         shapedBakKwa1kgV150Synced: true,
         flavorBakKwaPriceV42Synced: true,
         floss250gV30Synced: true,
+        teaSeriesSynced: true,
+        bakkwa500gPromoBannerSynced: true,
       });
       batch.set(doc(db, 'settings', SETTINGS_DOC_ID), initializedSettings);
     } else {
@@ -1399,6 +1489,8 @@ export async function resetCatalogToDefaultsInFirestore(): Promise<{
     shapedBakKwa1kgV150Synced: true,
     flavorBakKwaPriceV42Synced: true,
     floss250gV30Synced: true,
+    teaSeriesSynced: true,
+    bakkwa500gPromoBannerSynced: true,
   });
   for (const o of INITIAL_ORDERS) {
     await createCustomerOrderInFirestore(o);

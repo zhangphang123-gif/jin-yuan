@@ -114,6 +114,8 @@
         "shapedBakKwa1kgV150Synced": { "type": "boolean" },
         "flavorBakKwaPriceV42Synced": { "type": "boolean" },
         "floss250gV30Synced": { "type": "boolean" },
+        "teaSeriesSynced": { "type": "boolean" },
+        "bakkwa500gPromoBannerSynced": { "type": "boolean" },
         "categories": { "type": "array" },
         "cloudinaryCloudName": { "type": "string", "maxLength": 120 },
         "cloudinaryUploadPreset": { "type": "string", "maxLength": 120 },

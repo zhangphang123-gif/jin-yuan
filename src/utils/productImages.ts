@@ -17,6 +17,7 @@ export const IMG_ROAST_MEATS = '/src/assets/images/product_roast_meats_179463549
 export const IMG_ROAST_POULTRY = '/src/assets/images/product_roast_poultry_1794635491792.jpg';
 export const IMG_ZONGZI = '/src/assets/images/product_festive_zongzi_1794635492375.jpg';
 export const IMG_MOONCAKE = '/src/assets/images/product_festive_mooncake_1794635492649.jpg';
+export const IMG_TEA_CAKE = '/src/assets/images/product_tea_cake_1796877847069.jpg';
 
 export const PRESET_GALLERY_IMAGES = [
   { label: '炭烤切片肉乾', url: IMG_BAKKWA_SLICES },
@@ -28,6 +29,7 @@ export const PRESET_GALLERY_IMAGES = [
   { label: '手工黃梨酥年餅', url: IMG_COOKIES_TARTS },
   { label: '杏仁餅／花生餅／雞絲卷', url: IMG_CNY_BISCUITS },
   { label: '正宗玫瑰露臘腸', url: IMG_LAPCHEONG },
+  { label: '傳統古法茶餅（茗茶系列）', url: IMG_TEA_CAKE },
   { label: '端午節五香肉粽', url: IMG_ZONGZI },
   { label: '中秋節傳統月餅', url: IMG_MOONCAKE },
   { label: '錦源官方黑金徽章 Logo', url: OFFICIAL_LOGO_URL },
@@ -63,6 +65,11 @@ const CATEGORY_DEFAULT_IMAGES: Record<ProductCategory, string[]> = {
   cookies: [
     IMG_CNY_BISCUITS,
     IMG_COOKIES_TARTS,
+    IMG_HERITAGE_TRAYS,
+    OFFICIAL_LOGO_URL,
+  ],
+  tea: [
+    IMG_TEA_CAKE,
     IMG_HERITAGE_TRAYS,
     OFFICIAL_LOGO_URL,
   ],

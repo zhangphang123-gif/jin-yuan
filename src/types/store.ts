@@ -13,7 +13,7 @@ export interface CategoryDefinition {
   sortOrder?: number;
 }
 
-export type MeatType = 'pork' | 'chicken' | 'duck' | 'cookies' | 'seasonal' | 'other';
+export type MeatType = 'pork' | 'chicken' | 'duck' | 'cookies' | 'tea' | 'seasonal' | 'other';
 
 export interface ImageAsset {
   id: string;
@@ -40,6 +40,7 @@ export interface BannerSlide {
   imageOnly?: boolean;
   hideOverlay?: boolean;
   active: boolean;
+  expiresAt?: string;
 }
 
 export interface PromoCode {
@@ -210,6 +211,8 @@ export interface StoreSettings {
   shapedBakKwa1kgV150Synced?: boolean;
   flavorBakKwaPriceV42Synced?: boolean;
   floss250gV30Synced?: boolean;
+  teaSeriesSynced?: boolean;
+  bakkwa500gPromoBannerSynced?: boolean;
   categories?: CategoryDefinition[];
   cloudinaryCloudName?: string;
   cloudinaryUploadPreset?: string;

@@ -27,11 +27,12 @@ import {
   IMG_CNY_BISCUITS,
   IMG_LAPCHEONG,
   IMG_ZONGZI,
-  IMG_MOONCAKE
+  IMG_MOONCAKE,
+  IMG_TEA_CAKE
 } from '../../utils/productImages';
 import { useLanguage } from '../../context/LanguageContext';
 
-type NavKey = 'story' | 'bakkwa' | 'roast' | 'floss' | 'cookies' | 'cured' | 'seasonal' | 'contact';
+type NavKey = 'story' | 'bakkwa' | 'roast' | 'floss' | 'cookies' | 'cured' | 'tea' | 'seasonal' | 'contact';
 
 interface PreviewPhotoCard {
   id: string;
@@ -140,6 +141,18 @@ const NAV_SECTIONS: NavSectionMeta[] = [
     subtitleEn: 'Air-dried cured sausages infused with aromatic rose wine, liver sausages & cured pork belly.',
     ctaZh: '瀏覽手工臘味系列',
     ctaEn: 'Explore Cured Meats',
+  },
+  {
+    key: 'tea',
+    labelZh: '茗茶系列',
+    labelEn: 'Artisan Tea',
+    eyebrowEn: 'TRADITIONAL ARTISAN TEA CAKE',
+    headingZh: '精選古法茗茶與茶餅',
+    headingEn: 'Traditional Compressed Tea Cakes',
+    subtitleZh: '嚴選上等茶葉傳統古法壓製成餅，茶湯醇厚回甘，搭配肉乾年餅解膩首選。',
+    subtitleEn: 'Rich, smooth compressed tea cakes crafted to pair harmoniously with charcoal Bak Kwa & pastries.',
+    ctaZh: '瀏覽茗茶系列',
+    ctaEn: 'Explore Artisan Tea',
   },
   {
     key: 'seasonal',
@@ -370,6 +383,32 @@ export const StoreNavbar: React.FC<StoreNavbarProps> = ({
           titleEn: 'Traditional Cured Pork Belly',
           captionZh: '肥瘦相間鹹香入味',
           captionEn: 'Rich Savory Heirloom Cure',
+        },
+      ]),
+      tea: pickCategoryCards('tea', [
+        {
+          id: 'tea-1',
+          imageUrl: IMG_TEA_CAKE,
+          titleZh: '傳統古法茶餅',
+          titleEn: 'Traditional Artisan Tea Cake',
+          captionZh: 'RM 38 / 1 片',
+          captionEn: 'RM 38 / pc',
+        },
+        {
+          id: 'tea-2',
+          imageUrl: IMG_TEA_CAKE,
+          titleZh: '醇厚甘滑 · 配肉乾解膩首選',
+          titleEn: 'Smooth Finish · Ideal with Bak Kwa',
+          captionZh: '古法壓製陳香回甘',
+          captionEn: 'Artisan Compressed Leaves',
+        },
+        {
+          id: 'tea-3',
+          imageUrl: IMG_HERITAGE_TRAYS,
+          titleZh: '送禮自飲體面佳品',
+          titleEn: 'Thoughtful Gift Pairing',
+          captionZh: '搭配年餅肉乾更添風味',
+          captionEn: 'Pairs with Festive Treats',
         },
       ]),
       seasonal: pickCategoryCards('seasonal', [

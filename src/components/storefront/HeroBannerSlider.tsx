@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { BannerSlide } from '../../types/store';
 import { useLanguage } from '../../context/LanguageContext';
+import { isBannerSlideExpired } from '../../utils/promoRules';
 import { ChevronLeft, ChevronRight, ArrowRight, Pause, Play, Flame } from 'lucide-react';
 
 interface HeroBannerSliderProps {
@@ -40,7 +41,10 @@ export const HeroBannerSlider: React.FC<HeroBannerSliderProps> = ({
   };
 
   const activeSlides = slides.filter(
-    (s) => s.active !== false && (showSeasonal || s.ctaTarget !== 'seasonal')
+    (s) =>
+      s.active !== false &&
+      !isBannerSlideExpired(s) &&
+      (showSeasonal || s.ctaTarget !== 'seasonal')
   );
   const displaySlides = activeSlides.length > 0 ? activeSlides : [fallbackSlide];
 

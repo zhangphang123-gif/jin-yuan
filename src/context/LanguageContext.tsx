@@ -59,6 +59,7 @@ const CATEGORY_EN_MAP: Record<string, string> = {
   floss: 'Crispy Meat Floss',
   cookies: 'CNY Cookies & Snacks',
   cured: 'Cured Sausages',
+  tea: 'Artisan Tea',
   seasonal: 'Seasonal Specials',
 };
 

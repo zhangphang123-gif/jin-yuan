@@ -364,8 +364,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={
                   showSeasonal
-                    ? t('搜尋美食（肉乾、造型、肉鬆、臘味、燒肉、肉粽、月餅）...', 'Search (Bak Kwa, Floss, Cured, Roast, Zongzi, Mooncake)...')
-                    : t('搜尋美食（肉乾、造型、肉鬆、臘味、燒肉、年餅）...', 'Search (Bak Kwa, Floss, Cured, Roast, Cookies)...')
+                    ? t('搜尋美食（肉乾、造型、肉鬆、臘味、燒肉、茶餅、肉粽、月餅）...', 'Search (Bak Kwa, Floss, Cured, Roast, Tea, Zongzi, Mooncake)...')
+                    : t('搜尋美食（肉乾、造型、肉鬆、臘味、燒肉、年餅、茶餅）...', 'Search (Bak Kwa, Floss, Cured, Roast, Cookies, Tea)...')
                 }
                 className="w-full pl-10 pr-4 py-2 sm:py-3 text-xs sm:text-sm bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-800 rounded-xl sm:rounded-2xl text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-red-800 shadow-xs"
               />
@@ -426,6 +426,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                   { id: 'chicken', label: t('🐔 雞肉', '🐔 Chicken') },
                   { id: 'duck', label: t('🦆 燒鴨', '🦆 Duck') },
                   { id: 'cookies', label: t('🍪 年餅', '🍪 Cookies') },
+                  { id: 'tea', label: t('🍵 茗茶', '🍵 Tea') },
                   ...(showSeasonal ? [{ id: 'seasonal' as MeatFilterOption, label: t('🎋 節慶限定', '🎋 Seasonal') }] : []),
                 ] as { id: MeatFilterOption; label: string }[]
               ).map((m) => (

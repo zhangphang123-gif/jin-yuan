@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Sparkles, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import {
+  BAKKWA_500G_PROMO_TICKER_EN,
+  BAKKWA_500G_PROMO_TICKER_ZH,
+  isBakKwa500gFlossPromoActive,
+} from '../../utils/promoRules';
 
 interface PromoTickerBannerProps {
   announcements?: string[];
@@ -19,7 +24,8 @@ export const PromoTickerBanner: React.FC<PromoTickerBannerProps> = ({
   announcements = [],
 }) => {
   const { lang, t } = useLanguage();
-  const zhItems =
+  const promoActive = isBakKwa500gFlossPromoActive();
+  const baseZhItems =
     announcements && announcements.length > 0
       ? announcements
       : [
@@ -29,7 +35,18 @@ export const PromoTickerBanner: React.FC<PromoTickerBannerProps> = ({
           '🥩 正宗古法炭火手工慢烤肉乾：提供 100g、300g、500g、1kg 多克數挑選，先選克數再加入購物車！',
           '📍 門市自取：檳城北賴柴楞公園 Chai Leng Park 門市營業中 (8:00 AM - 10:00 PM)！',
         ];
-  const items = lang === 'en' ? DEFAULT_EN_ANNOUNCEMENTS : zhItems;
+
+  const zhItems = promoActive
+    ? baseZhItems.some((item) => item.includes('500g') && item.includes('2 月 28'))
+      ? baseZhItems
+      : [BAKKWA_500G_PROMO_TICKER_ZH, ...baseZhItems]
+    : baseZhItems.filter((item) => !(item.includes('500g') && item.includes('2 月 28')));
+
+  const enItems = promoActive
+    ? [BAKKWA_500G_PROMO_TICKER_EN, ...DEFAULT_EN_ANNOUNCEMENTS]
+    : DEFAULT_EN_ANNOUNCEMENTS;
+
+  const items = lang === 'en' ? enItems : zhItems;
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);

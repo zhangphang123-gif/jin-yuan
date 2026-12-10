@@ -13,10 +13,15 @@ import {
   IMG_ROAST_POULTRY,
   IMG_ZONGZI,
   IMG_MOONCAKE,
+  IMG_TEA_CAKE,
   OFFICIAL_LOGO_URL,
   OFFICIAL_QR_URL,
 } from '../utils/productImages';
 import { DEFAULT_STORE_CATEGORIES } from '../utils/productFilters';
+import {
+  BAKKWA_500G_PROMO_BANNER_SLIDE,
+  BAKKWA_500G_PROMO_TICKER_ZH,
+} from '../utils/promoRules';
 
 export const DEFAULT_PROMO_CODES: PromoCode[] = [
   {
@@ -974,6 +979,31 @@ export const INITIAL_PRODUCTS: StoreProduct[] = [
     variantOptions: ['豆沙口味', '肉鬆口味', '蓮蓉蛋黃口味'],
     variantOptionsEn: ['Red Bean Paste', 'Crispy Meat Floss', 'Lotus Paste & Yolk'],
   },
+
+  // =========================================================================
+  // 【系列七：茗茶系列（傳統古法茶餅）】
+  // =========================================================================
+  {
+    id: 'jy-tea-cake',
+    sku: 'JY-TE-01',
+    nameZh: '傳統古法茶餅',
+    nameEn: 'Traditional Artisan Tea Cake',
+    category: 'tea',
+    categoryLabelZh: '茗茶系列',
+    meatType: 'tea',
+    price: 38,
+    stock: 60,
+    unitWeight: '1 片',
+    image: IMG_TEA_CAKE,
+    images: [IMG_TEA_CAKE, IMG_HERITAGE_TRAYS, OFFICIAL_LOGO_URL],
+    descriptionZh: '嚴選上等茶葉傳統古法壓製成餅，茶湯醇厚甘滑、回甘悠長，搭配炭烤肉乾與手工年餅解膩生津，送禮自飲皆宜。',
+    descriptionEn: 'Traditionally compressed artisan tea cake with a rich, mellow liquor and lingering sweet finish — ideal alongside charcoal Bak Kwa and festive cookies.',
+    featured: true,
+    hotOrder: 30,
+    badge: '🍵 新品上架',
+    badgeEn: '🍵 New Arrival',
+    hasWeightOptions: false,
+  },
 ];
 
 export const INITIAL_ORDERS: StoreOrder[] = [
@@ -1106,6 +1136,7 @@ export const INITIAL_ORDERS: StoreOrder[] = [
 ];
 
 export const DEFAULT_BANNER_SLIDES: BannerSlide[] = [
+  BAKKWA_500G_PROMO_BANNER_SLIDE,
   {
     id: 'banner-slide-1',
     title: '新春限時回饋：買年餅滿 RM 100 即贈 50g 招牌酥脆肉鬆！',
@@ -1183,6 +1214,7 @@ export const DEFAULT_BANNER_SLIDES: BannerSlide[] = [
 ];
 
 export const DEFAULT_PROMO_ANNOUNCEMENTS: string[] = [
+  BAKKWA_500G_PROMO_TICKER_ZH,
   '🔥 錦源三大主打：原味豬肉乾、原味雞肉乾、迷你肉乾（250g RM 35 起）每日新鮮現烤！',
   '✨ 吉祥造型肉乾獨立分類上架：兔子形、牛形、金錢形、老虎形、金元寶等任您挑選！',
   '🚚 全馬常溫獨立真空郵寄服務：訂單累計滿 RM 300 即享免運費直送到家！',
@@ -1327,6 +1359,14 @@ export const INITIAL_ASSETS: ImageAsset[] = [
     category: 'product',
     uploadedAt: '2026-11-12',
     size: '690 KB',
+  },
+  {
+    id: 'asset-tea-cake',
+    name: '傳統古法茶餅實拍照（茗茶系列）',
+    url: IMG_TEA_CAKE,
+    category: 'product',
+    uploadedAt: '2026-12-09',
+    size: '840 KB',
   },
   {
     id: 'asset-seasonal-zongzi',

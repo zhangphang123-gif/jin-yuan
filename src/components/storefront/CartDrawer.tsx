@@ -3,6 +3,8 @@ import { CartItem, PromoCode, StoreSettings } from '../../types/store';
 import { DEFAULT_PROMO_CODES } from '../../data/initialStoreData';
 import { useLanguage } from '../../context/LanguageContext';
 import { analyzeCartDelivery, getCartItemDeliveryPolicy } from '../../utils/deliveryRules';
+import { getBakKwa500gPromoSummary } from '../../utils/promoRules';
+import { IMG_FLOSS } from '../../utils/productImages';
 import { X, Trash2, ArrowRight, ShieldCheck, Tag, ShoppingBag, Gift, Truck, Check, MapPin, AlertTriangle } from 'lucide-react';
 
 interface CartDrawerProps {
@@ -91,7 +93,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     return i.selectedPrice !== undefined ? i.selectedPrice : i.product.price;
   }
 
+  // Limited-time promo (until Feb 28): Buy ANY 500g Bak Kwa -> Free 50g Crispy Pork Floss
+  const bakKwa500gPromo = getBakKwa500gPromoSummary(cartItems, lang);
+
   const combinedFreeGifts = [
+    bakKwa500gPromo.giftLabel,
     isCookiesEligible ? t('50g 招牌酥脆肉鬆 (年餅滿百贈品)', '50g Crispy Meat Floss (RM100 Cookies Promo)') : '',
     promoGiftText ? `${promoGiftText} (${appliedPromoObj?.code})` : '',
   ]
@@ -235,6 +241,36 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </div>
             )}
 
+            {/* Limited-Time Promo (Until Feb 28): Any 500g Bak Kwa -> Free 50g Pork Floss */}
+            {bakKwa500gPromo.active && (
+              <div
+                className={`p-2.5 rounded-lg border text-xs font-bold ${
+                  bakKwa500gPromo.freeFlossCount > 0
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+                    : 'bg-red-50/95 dark:bg-red-950/45 border-red-200/90 dark:border-red-800/70 text-red-900 dark:text-red-200'
+                }`}
+              >
+                <div className="flex items-start gap-1.5 leading-snug">
+                  <Gift className={`w-4 h-4 shrink-0 mt-0.5 ${bakKwa500gPromo.freeFlossCount > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`} />
+                  {bakKwa500gPromo.freeFlossCount > 0 ? (
+                    <span>
+                      {t(
+                        `已符合限時優惠！購買 ${bakKwa500gPromo.eligiblePacks} 份 500g 肉乾，已自動贈送 ${bakKwa500gPromo.freeFlossCount} 包「50g 招牌豬肉鬆」（優惠至 2 月 28 日止）！`,
+                        `Promo Unlocked! ${bakKwa500gPromo.eligiblePacks}× 500g Bak Kwa in cart — FREE ${bakKwa500gPromo.freeFlossCount}× 50g Pork Floss added (Valid until Feb 28)!`
+                      )}
+                    </span>
+                  ) : (
+                    <span>
+                      {t(
+                        '🔥 限時優惠（至 2 月 28 日止）：凡購買任何 500g 肉乾，購物車直接免費送 1 包 50g 豬肉鬆！',
+                        '🔥 Limited Promo (Until Feb 28): Buy ANY 500g Bak Kwa & get 1 FREE 50g Crispy Pork Floss automatically in cart!'
+                      )}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Special Promo Note: RM 100 Cookies for 50g Floss */}
             {settings.freeFlossPromoActive !== false && (
               <div className="p-2 bg-white dark:bg-stone-900 rounded-lg border border-amber-300/80 dark:border-amber-800/60 text-xs text-amber-950 dark:text-amber-200 font-bold">
@@ -356,6 +392,52 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </div>
                 );
               })
+            )}
+
+            {/* Auto-Included Free Gift Row in Cart when 500g Bak Kwa is selected (Valid until Feb 28) */}
+            {bakKwa500gPromo.active && bakKwa500gPromo.freeFlossCount > 0 && (
+              <div className="flex items-center gap-3.5 p-3 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300/90 dark:border-emerald-800/70">
+                <div className="relative shrink-0">
+                  <img
+                    src={IMG_FLOSS}
+                    alt={t('50g 招牌豬肉鬆贈品', 'Free 50g Crispy Pork Floss')}
+                    className="w-14 h-14 rounded-xl object-cover border border-emerald-300 dark:border-emerald-700"
+                    referrerPolicy="no-referrer"
+                  />
+                  <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-red-700 text-white text-[9px] font-black shadow-xs">
+                    {t('贈品', 'FREE')}
+                  </span>
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h4 className="text-sm font-bold text-emerald-950 dark:text-emerald-100">
+                      {t('招牌酥脆豬肉鬆（50g 贈品）', 'Crispy Pork Floss (50g Gift)')}
+                    </h4>
+                  </div>
+                  <p className="text-[11px] text-emerald-800 dark:text-emerald-300 mt-0.5 leading-snug">
+                    {t(
+                      '買任何 500g 肉乾自動免費附贈 · 限時至 2 月 28 日止',
+                      'Auto-included with any 500g Bak Kwa · Valid until Feb 28'
+                    )}
+                  </p>
+                  <div className="inline-flex items-center gap-1.5 mt-1.5 px-2 py-0.5 rounded-md bg-white dark:bg-stone-900 border border-emerald-300/80 dark:border-emerald-800 text-[11px] font-mono font-bold text-emerald-800 dark:text-emerald-300">
+                    <Gift className="w-3 h-3 shrink-0" />
+                    <span>
+                      50g × {bakKwa500gPromo.freeFlossCount} {t('包', 'pack(s)')}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <span className="font-mono font-black text-sm text-emerald-700 dark:text-emerald-400 block">
+                    RM 0
+                  </span>
+                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                    {t('免費贈送', 'FREE')}
+                  </span>
+                </div>
+              </div>
             )}
           </div>
 

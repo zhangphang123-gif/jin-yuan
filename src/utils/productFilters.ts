@@ -1,6 +1,6 @@
 import { CategoryDefinition, MeatType, StoreProduct, StoreSettings } from '../types/store';
 
-export type MeatFilterOption = 'all' | 'pork' | 'chicken' | 'duck' | 'cookies' | 'seasonal';
+export type MeatFilterOption = 'all' | 'pork' | 'chicken' | 'duck' | 'cookies' | 'tea' | 'seasonal';
 export type CategoryFilterOption = 'all' | 'shaped' | string;
 export type ShapeSubFilter =
   | 'all'
@@ -56,12 +56,20 @@ export const DEFAULT_STORE_CATEGORIES: CategoryDefinition[] = [
     sortOrder: 5,
   },
   {
+    id: 'tea',
+    labelZh: '茗茶系列',
+    labelEn: 'Artisan Tea',
+    emoji: '🍵',
+    descriptionZh: '傳統古法壓製茶餅、醇厚陳香茗茶，佐肉乾年餅解膩首選',
+    sortOrder: 6,
+  },
+  {
     id: 'seasonal',
     labelZh: '節慶限定系列',
     labelEn: 'Seasonal Specials',
     emoji: '🎋',
     descriptionZh: '端午節五香肉粽、中秋節傳統月餅',
-    sortOrder: 6,
+    sortOrder: 7,
   },
 ];
 
@@ -83,12 +91,26 @@ export const SHAPED_BAKKWA_OPTIONS: {
 ];
 
 export function resolveStoreCategories(settings?: StoreSettings | null): CategoryDefinition[] {
-  const source =
-    Array.isArray(settings?.categories) && settings!.categories.length > 0
-      ? settings!.categories
-      : DEFAULT_STORE_CATEGORIES;
+  const hasCustom = Array.isArray(settings?.categories) && settings!.categories.length > 0;
+  const source: CategoryDefinition[] = hasCustom
+    ? [...settings!.categories!]
+    : [...DEFAULT_STORE_CATEGORIES];
 
-  return [...source]
+  // Auto-surface the newly launched Tea series for existing cloud configs until synced/customized
+  if (hasCustom && !settings?.teaSeriesSynced && !source.some((cat) => cat.id === 'tea')) {
+    const defaultTea = DEFAULT_STORE_CATEGORIES.find((cat) => cat.id === 'tea');
+    if (defaultTea) {
+      const seasonalIdx = source.findIndex((cat) => cat.id === 'seasonal');
+      if (seasonalIdx >= 0) {
+        const seasonalOrder = typeof source[seasonalIdx].sortOrder === 'number' ? source[seasonalIdx].sortOrder! : seasonalIdx + 1;
+        source.splice(seasonalIdx, 0, { ...defaultTea, sortOrder: seasonalOrder - 0.5 });
+      } else {
+        source.push({ ...defaultTea, sortOrder: source.length + 1 });
+      }
+    }
+  }
+
+  return source
     .map((cat, idx) => ({
       ...cat,
       // Replace legacy rice/wheat icon on floss with pork/meat icon
@@ -146,6 +168,7 @@ export const CATALOG_ID_ORDER: string[] = [
   'jy-cookie-peanut',
   'jy-cookie-pineapple',
   'jy-cookie-chicken-roll',
+  'jy-tea-cake',
   'jy-seasonal-zongzi',
   'jy-seasonal-mooncake',
 ];
@@ -179,6 +202,9 @@ export function inferProductMeatTag(product: StoreProduct): MeatType {
 
   if (product.category === 'seasonal') {
     return 'seasonal';
+  }
+  if (product.category === 'tea' || text.includes('茶餅') || text.includes('茶饼') || text.includes('茗茶')) {
+    return 'tea';
   }
   if (text.includes('chicken') || text.includes('雞') || text.includes('鸡')) {
     return 'chicken';
@@ -235,6 +261,7 @@ export function getMeatLabel(meat: MeatType, lang: 'zh' | 'en'): string {
     chicken: { zh: '雞肉嚴選', en: 'Chicken' },
     duck: { zh: '燒鴨風味', en: 'Duck' },
     cookies: { zh: '年餅小吃', en: 'Cookies & Snacks' },
+    tea: { zh: '茗茶系列', en: 'Artisan Tea' },
     seasonal: { zh: '節慶限定', en: 'Seasonal' },
     other: { zh: '傳統精選', en: 'Classic' },
   };
