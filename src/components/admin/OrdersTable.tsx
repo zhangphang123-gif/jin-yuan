@@ -25,7 +25,9 @@ import {
   RotateCcw,
   Save,
   Send,
-  Users
+  Users,
+  Phone,
+  MapPin
 } from 'lucide-react';
 import { exportOrdersToCsv, exportWeeklySalesSummaryToCsv } from '../../utils/orderCsvExport';
 import {
@@ -804,7 +806,7 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
               <tr className="bg-stone-50 dark:bg-stone-950/80 border-b border-stone-200 dark:border-stone-800 text-stone-500 dark:text-stone-400 font-semibold">
                 <th className="py-3 px-4">訂單編號</th>
                 <th className="py-3 px-4">進單日期與時間</th>
-                <th className="py-3 px-4">顧客姓名 / 聯絡方式</th>
+                <th className="py-3 px-4 min-w-[230px]">顧客姓名 / 電話與收件地址</th>
                 <th className="py-3 px-4 min-w-[260px]">配貨明細（商品與贈品）</th>
                 <th className="py-3 px-4">總金額</th>
                 <th className="py-3 px-4">狀態管理</th>
@@ -846,15 +848,28 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
                         <div className="text-[11px] text-stone-400">{timePart}</div>
                       </td>
 
-                      {/* Customer Info + Referral Source Badge */}
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-stone-900 dark:text-stone-100">
+                      {/* Customer Info: Name, Phone, Full Address & Referral Source Badge */}
+                      <td className="py-3.5 px-4 min-w-[230px] max-w-[290px]">
+                        <div className="font-bold text-stone-900 dark:text-stone-100">
                           {order.customer.name}
                         </div>
-                        <div className="text-[11px] text-stone-500 font-mono">
-                          {order.customer.phone}
+                        <div className="mt-1 flex items-center gap-1.5 text-[11px] font-mono font-semibold text-stone-700 dark:text-stone-200">
+                          <Phone className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                          <span>{order.customer.phone}</span>
                         </div>
-                        <div className="mt-1">
+                        <div className="mt-1.5 p-2 rounded-lg bg-stone-50 dark:bg-stone-950/70 border border-stone-200/80 dark:border-stone-800 flex items-start gap-1.5 text-[11px] leading-relaxed text-stone-700 dark:text-stone-300">
+                          <MapPin className="w-3.5 h-3.5 text-red-700 dark:text-amber-400 shrink-0 mt-0.5" />
+                          <span className="break-words">
+                            {order.customer.address || (order.customer.deliveryMethod === 'store_pickup' ? '門市自取' : '未填寫地址')}
+                            {order.customer.postalCode ? ` (${order.customer.postalCode})` : ''}
+                          </span>
+                        </div>
+                        {order.customer.notes && (
+                          <div className="mt-1 text-[10px] text-amber-800 dark:text-amber-300 leading-snug">
+                            備註：{order.customer.notes}
+                          </div>
+                        )}
+                        <div className="mt-1.5">
                           {order.referralCode ? (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded">
                               <Users className="w-2.5 h-2.5 shrink-0" />
@@ -1122,8 +1137,12 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
             <div className="space-y-3 text-xs">
               <div className="p-3 bg-stone-50 dark:bg-stone-950 rounded-lg space-y-1">
                 <div><strong>收件人：</strong>{activeViewingOrder.customer.name}</div>
-                <div><strong>聯絡電話：</strong>{activeViewingOrder.customer.phone}</div>
-                <div><strong>收件地址：</strong>{activeViewingOrder.customer.address}</div>
+                <div><strong>聯絡電話：</strong><span className="font-mono">{activeViewingOrder.customer.phone}</span></div>
+                <div>
+                  <strong>收件地址：</strong>
+                  {activeViewingOrder.customer.address}
+                  {activeViewingOrder.customer.postalCode ? ` (${activeViewingOrder.customer.postalCode})` : ''}
+                </div>
                 <div><strong>付款方式：</strong>{activeViewingOrder.customer.paymentMethod.toUpperCase()}</div>
                 <div>
                   <strong>推廣來源：</strong>
@@ -1448,16 +1467,24 @@ export const OrdersTable: React.FC<OrdersTableProps> = ({
 
             <div className="text-xs space-y-3">
               {/* Recipient & Status Quick Summary */}
-              <div className="p-3 rounded-xl bg-stone-50 dark:bg-stone-950 border border-stone-200/80 dark:border-stone-800 flex flex-wrap items-center justify-between gap-2">
-                <div>
+              <div className="p-3 rounded-xl bg-stone-50 dark:bg-stone-950 border border-stone-200/80 dark:border-stone-800 flex flex-wrap items-start justify-between gap-2">
+                <div className="space-y-1 flex-1 min-w-[200px]">
                   <div className="font-bold text-stone-900 dark:text-stone-100">
                     收件顧客：{activePreviewOrder.customer.name}
                   </div>
-                  <div className="font-mono text-stone-500 mt-0.5">
-                    WhatsApp：{activePreviewOrder.customer.phone}
+                  <div className="font-mono text-stone-600 dark:text-stone-300 flex items-center gap-1.5">
+                    <Phone className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                    <span>{activePreviewOrder.customer.phone}</span>
+                  </div>
+                  <div className="text-stone-600 dark:text-stone-300 flex items-start gap-1.5 leading-snug">
+                    <MapPin className="w-3.5 h-3.5 text-red-700 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <span>
+                      {activePreviewOrder.customer.address}
+                      {activePreviewOrder.customer.postalCode ? ` (${activePreviewOrder.customer.postalCode})` : ''}
+                    </span>
                   </div>
                 </div>
-                <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-md border ${statusConfigs[activePreviewOrder.status].color}`}>
+                <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-md border shrink-0 ${statusConfigs[activePreviewOrder.status].color}`}>
                   {statusConfigs[activePreviewOrder.status].label}
                 </span>
               </div>

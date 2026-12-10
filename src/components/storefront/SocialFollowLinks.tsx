@@ -18,9 +18,9 @@ const SOCIAL_CHANNELS = [
   },
   {
     id: 'instagram',
-    href: 'https://www.instagram.com/jinyuanheng88/',
-    titleZh: '錦源 Instagram (@jinyuanheng88)',
-    titleEn: 'Jin Yuan Instagram (@jinyuanheng88)',
+    href: 'https://www.instagram.com/jinyuanmeat/',
+    titleZh: '錦源 Instagram (@jinyuanmeat)',
+    titleEn: 'Jin Yuan Instagram (@jinyuanmeat)',
     bgClass:
       'bg-[radial-gradient(circle_at_30%_107%,#fdf497_0%,#fdf497_5%,#fd5949_45%,#d6249f_60%,#285AEB_90%)]',
     svgClass: 'w-5 h-5 fill-white',
