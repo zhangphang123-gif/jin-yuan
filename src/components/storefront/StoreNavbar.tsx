@@ -173,7 +173,7 @@ const NAV_SECTIONS: NavSectionMeta[] = [
     eyebrowEn: 'CHAI LENG PARK · BUTTERWORTH',
     headingZh: '檳城柴楞公園老店門市自取',
     headingEn: 'Chai Leng Park Flagship Workshop & Pickup',
-    subtitleZh: '29, Medan Kurau 1, Taman Chai Leng · 每日 8:00 AM – 10:00 PM 新鮮供應並寄送全馬。',
+    subtitleZh: '29, Medan Kurau 1, Taman Chai Leng · 每日 8:00 AM – 8:00 PM 新鮮供應並寄送全馬。',
     subtitleEn: 'Visit our Penang workshop for fresh pickup or order nationwide vacuum-sealed delivery.',
     ctaZh: '查看門市與聯絡方式',
     ctaEn: 'View Store Info',
@@ -195,9 +195,20 @@ export const StoreNavbar: React.FC<StoreNavbarProps> = ({
   const [mobilePreviewKey, setMobilePreviewKey] = useState<NavKey>('bakkwa');
 
   const showSeasonal = Boolean(settings.showSeasonalSection);
+  const effectivePickupHours = (settings.pickupHours || '').trim() || '8:00 AM – 8:00 PM';
   const visibleNavSections = useMemo(
-    () => (showSeasonal ? NAV_SECTIONS : NAV_SECTIONS.filter((item) => item.key !== 'seasonal')),
-    [showSeasonal]
+    () =>
+      (showSeasonal ? NAV_SECTIONS : NAV_SECTIONS.filter((item) => item.key !== 'seasonal')).map(
+        (item) =>
+          item.key === 'contact'
+            ? {
+                ...item,
+                subtitleZh: `${settings.storeAddress} · 營業時間 ${effectivePickupHours} 新鮮供應並寄送全馬。`,
+                subtitleEn: `Pickup Hours: ${effectivePickupHours} · Visit our Penang workshop for fresh pickup or nationwide vacuum-sealed delivery.`,
+              }
+            : item
+      ),
+    [showSeasonal, settings.storeAddress, effectivePickupHours]
   );
 
   const totalItemCount = cartItems.reduce((acc, item) => acc + item.quantity, 0);

@@ -86,7 +86,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const cookiesSubtotal = cartItems
     .filter((i) => i.product.category === 'cookies')
     .reduce((acc, i) => acc + (itemPriceHelper(i)) * i.quantity, 0);
-  const isCookiesEligible = cookiesSubtotal >= 100;
+  const isCookiesPromoEnabled = settings.freeFlossPromoActive !== false;
+  const isCookiesEligible = isCookiesPromoEnabled && cookiesSubtotal >= 100;
   const remainingForCookiesPromo = Math.max(0, 100 - cookiesSubtotal);
 
   function itemPriceHelper(i: CartItem) {
@@ -427,6 +428,80 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       50g × {bakKwa500gPromo.freeFlossCount} {t('包', 'pack(s)')}
                     </span>
                   </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <span className="font-mono font-black text-sm text-emerald-700 dark:text-emerald-400 block">
+                    RM 0
+                  </span>
+                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                    {t('免費贈送', 'FREE')}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Auto-Included Free Gift Row in Cart when Cookies reach RM 100+ */}
+            {isCookiesEligible && (
+              <div className="flex items-center gap-3.5 p-3 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300/90 dark:border-emerald-800/70">
+                <div className="relative shrink-0">
+                  <img
+                    src={IMG_FLOSS}
+                    alt={t('50g 招牌酥脆肉鬆（年餅滿百贈品）', 'Free 50g Crispy Meat Floss (Cookies Promo)')}
+                    className="w-14 h-14 rounded-xl object-cover border border-emerald-300 dark:border-emerald-700"
+                    referrerPolicy="no-referrer"
+                  />
+                  <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-red-700 text-white text-[9px] font-black shadow-xs">
+                    {t('贈品', 'FREE')}
+                  </span>
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h4 className="text-sm font-bold text-emerald-950 dark:text-emerald-100">
+                      {t('招牌酥脆肉鬆（50g 年餅贈品）', 'Crispy Meat Floss (50g Cookies Gift)')}
+                    </h4>
+                  </div>
+                  <p className="text-[11px] text-emerald-800 dark:text-emerald-300 mt-0.5 leading-snug">
+                    {t(
+                      `購買傳統手工年餅滿 RM 100 自動免費附贈（目前年餅小計 RM ${cookiesSubtotal}）`,
+                      `Auto-included with RM 100+ handmade cookies (Cookies subtotal RM ${cookiesSubtotal})`
+                    )}
+                  </p>
+                  <div className="inline-flex items-center gap-1.5 mt-1.5 px-2 py-0.5 rounded-md bg-white dark:bg-stone-900 border border-emerald-300/80 dark:border-emerald-800 text-[11px] font-mono font-bold text-emerald-800 dark:text-emerald-300">
+                    <Gift className="w-3 h-3 shrink-0" />
+                    <span>50g × 1 {t('包', 'pack')}</span>
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <span className="font-mono font-black text-sm text-emerald-700 dark:text-emerald-400 block">
+                    RM 0
+                  </span>
+                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                    {t('免費贈送', 'FREE')}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Auto-Included Free Gift Row in Cart when an active Promo Code includes a Free Gift */}
+            {promoGiftText && (
+              <div className="flex items-center gap-3.5 p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-300/90 dark:border-amber-800/70">
+                <div className="w-12 h-12 rounded-xl bg-amber-100 dark:bg-amber-900/50 border border-amber-300 dark:border-amber-700 flex items-center justify-center shrink-0">
+                  <Gift className="w-6 h-6 text-red-700 dark:text-amber-300" />
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-sm font-bold text-amber-950 dark:text-amber-100">
+                    {promoGiftText}
+                  </h4>
+                  <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5 leading-snug">
+                    {t(
+                      `優惠碼 ${appliedPromoObj?.code} 隨單免費贈品`,
+                      `Free gift from promo code ${appliedPromoObj?.code}`
+                    )}
+                  </p>
                 </div>
 
                 <div className="text-right shrink-0">

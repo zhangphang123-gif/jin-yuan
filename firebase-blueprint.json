@@ -96,6 +96,7 @@
         "paymentQrCodeUrl": { "type": "string", "maxLength": 2048 },
         "email": { "type": "string", "maxLength": 120 },
         "storeAddress": { "type": "string", "maxLength": 300 },
+        "pickupHours": { "type": "string", "maxLength": 120 },
         "logoUrl": { "type": "string", "maxLength": 2048 },
         "heroBannerUrl": { "type": "string", "maxLength": 2048 },
         "bannerSlides": { "type": "array" },

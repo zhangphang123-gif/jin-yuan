@@ -1219,7 +1219,7 @@ export const DEFAULT_PROMO_ANNOUNCEMENTS: string[] = [
   '✨ 吉祥造型肉乾獨立分類上架：兔子形、牛形、金錢形、老虎形、金元寶等任您挑選！',
   '🚚 全馬常溫獨立真空郵寄服務：訂單累計滿 RM 300 即享免運費直送到家！',
   '🎋 節慶限定系列熱烈登場：端午節【五香肉粽】RM 11/粒 · 中秋節【傳統月餅】RM 15/粒！',
-  '📍 門市自取：檳城北賴柴楞公園 Chai Leng Park 門市營業中 (8:00 AM - 10:00 PM)！',
+  '📍 門市自取：檳城北賴柴楞公園 Chai Leng Park 門市營業中 (8:00 AM - 8:00 PM)！',
   '💬 公司企業大宗團購、送禮批發：支持直接點擊 WhatsApp 諮詢王店長！',
 ];
 
@@ -1239,6 +1239,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
   paymentQrCodeUrl: OFFICIAL_QR_URL,
   email: 'workinfo.jinyuan@gmail.com',
   storeAddress: '29, Medan Kurau 1, Chai Leng Park, 13700 Perai, Pulau Pinang (柴楞公園門市)',
+  pickupHours: '8:00 AM - 8:00 PM',
   logoUrl: OFFICIAL_LOGO_URL,
   heroBannerUrl: IMG_BAKKWA_CHARCOAL,
   bannerSlides: DEFAULT_BANNER_SLIDES,

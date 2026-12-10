@@ -231,7 +231,7 @@ export function syncDynamicSeoMetadata(
     email: settings.email || 'workinfo.jinyuan@gmail.com',
     priceRange: 'RM',
     currenciesAccepted: 'MYR',
-    openingHours: 'Mo-Su 08:00-22:00',
+    openingHours: 'Mo-Su 08:00-20:00',
     address: {
       '@type': 'PostalAddress',
       streetAddress: '29, Medan Kurau 1, Chai Leng Park',

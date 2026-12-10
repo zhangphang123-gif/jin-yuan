@@ -292,6 +292,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
       <PromoTickerBanner
         announcements={settings.promoAnnouncements}
         fallbackText={settings.announcementText}
+        pickupHours={settings.pickupHours}
       />
 
       {/* 2. Storefront Navigation Bar (Big Logo, Refined Nav & Photo Hover/Tap Previews) */}
@@ -1369,7 +1370,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
               <h3 className="font-bold text-sm sm:text-base text-stone-900 dark:text-stone-100">
                 {t('自取與出貨時間', 'Hours & Shipping')}
               </h3>
-              <p className="text-xs sm:text-sm font-medium">8:00 AM - 10:00 PM</p>
+              <p className="text-xs sm:text-sm font-medium">{settings.pickupHours || '8:00 AM - 8:00 PM'}</p>
               <p className="text-amber-800 dark:text-amber-400 font-medium text-xs sm:text-sm">
                 {t('全馬常溫獨立真空郵寄', 'Nationwide Vacuum Courier')}
               </p>

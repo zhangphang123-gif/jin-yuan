@@ -438,15 +438,23 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </div>
                 </>
               ) : (
-                <div className="p-3 bg-stone-100 dark:bg-stone-800 rounded-md text-stone-600 dark:text-stone-300 text-xs leading-relaxed">
-                  <strong>{t('自取地點：', 'Pickup Location: ')}</strong>
-                  <span>{settings.storeAddress} </span>
-                  <a
-                    href={formatTelHref(settings.whatsappNumber)}
-                    className="inline-flex items-center font-mono font-bold text-red-700 dark:text-amber-300 underline underline-offset-2 whitespace-nowrap py-0.5"
-                  >
-                    ({formatDisplayPhone(settings.whatsappNumber)})
-                  </a>
+                <div className="p-3 bg-stone-100 dark:bg-stone-800 rounded-md text-stone-600 dark:text-stone-300 text-xs leading-relaxed space-y-1">
+                  <div>
+                    <strong>{t('自取地點：', 'Pickup Location: ')}</strong>
+                    <span>{settings.storeAddress} </span>
+                    <a
+                      href={formatTelHref(settings.whatsappNumber)}
+                      className="inline-flex items-center font-mono font-bold text-red-700 dark:text-amber-300 underline underline-offset-2 whitespace-nowrap py-0.5"
+                    >
+                      ({formatDisplayPhone(settings.whatsappNumber)})
+                    </a>
+                  </div>
+                  <div>
+                    <strong>{t('自取時間：', 'Pickup Hours: ')}</strong>
+                    <span className="font-medium text-stone-800 dark:text-stone-100">
+                      {settings.pickupHours || '8:00 AM - 8:00 PM'}
+                    </span>
+                  </div>
                 </div>
               )}
             </div>

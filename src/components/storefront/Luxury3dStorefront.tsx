@@ -1706,7 +1706,7 @@ export const Luxury3dStorefront: React.FC<Luxury3dStorefrontProps> = ({
               <p className="text-xs text-[#D6C7B2] leading-relaxed">{settings.storeAddress}</p>
               <div className="flex items-center gap-1.5 text-xs text-[#9C8874] font-mono">
                 <Clock className="w-3.5 h-3.5 shrink-0" />
-                <span>8:00 AM – 10:00 PM Daily</span>
+                <span>{settings.pickupHours || '8:00 AM – 8:00 PM Daily'}</span>
               </div>
             </div>
 

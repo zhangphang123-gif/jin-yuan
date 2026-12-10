@@ -153,7 +153,7 @@ export function assertValidImageUrlForFirestore(url: string | undefined | null, 
 // ---------------------------------------------------------------------------
 
 const CATALOG_BUNDLE_DOC_ID = 'product_catalog_bundle';
-const STOREFRONT_CACHE_KEY = 'jy_storefront_catalog_cache_v8';
+const STOREFRONT_CACHE_KEY = 'jy_storefront_catalog_cache_v9';
 const STOREFRONT_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 export interface ProductCatalogBundle {

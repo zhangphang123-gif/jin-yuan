@@ -1253,7 +1253,7 @@ export const FestiveCnyStorefront: React.FC<FestiveCnyStorefrontProps> = ({
               <p className="text-xs text-[#211715] leading-relaxed">{settings.storeAddress}</p>
               <div className="flex items-center gap-1.5 text-xs text-[#665852] font-mono">
                 <Clock className="w-3.5 h-3.5 shrink-0" />
-                <span>8:00 AM – 10:00 PM Daily</span>
+                <span>{settings.pickupHours || '8:00 AM – 8:00 PM Daily'}</span>
               </div>
             </div>
 

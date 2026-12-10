@@ -188,6 +188,7 @@ export interface StoreSettings {
   paymentQrCodeUrl?: string;
   email: string;
   storeAddress: string;
+  pickupHours?: string;
   logoUrl?: string;
   heroBannerUrl?: string;
   bannerSlides?: BannerSlide[];

@@ -790,7 +790,7 @@ export const StoreSettingsView: React.FC<StoreSettingsViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">門市自取地址與營業說明</label>
+                <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">門市自取地址</label>
                 <input
                   type="text"
                   value={formData.storeAddress}
@@ -798,6 +798,22 @@ export const StoreSettingsView: React.FC<StoreSettingsViewProps> = ({
                   className="w-full px-3.5 py-2 bg-stone-50 dark:bg-stone-950 border border-stone-300 dark:border-stone-700 rounded-md text-stone-900 dark:text-stone-100"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                門市自取與營業時間 (Pickup &amp; Store Hours)
+              </label>
+              <input
+                type="text"
+                value={formData.pickupHours ?? '8:00 AM - 8:00 PM'}
+                onChange={(e) => setFormData({ ...formData, pickupHours: e.target.value })}
+                placeholder="例如：8:00 AM - 8:00 PM（或 9:00 AM - 7:00 PM，週一公休）"
+                className="w-full px-3.5 py-2 bg-stone-50 dark:bg-stone-950 border border-stone-300 dark:border-stone-700 rounded-md text-stone-900 dark:text-stone-100 font-medium"
+              />
+              <p className="text-[11px] text-stone-500 mt-1">
+                修改並儲存後，首頁門市資訊、頂部公告跑馬燈、導覽列與結帳頁「門市自取時間」都會同步更新。
+              </p>
             </div>
           </div>
         </div>

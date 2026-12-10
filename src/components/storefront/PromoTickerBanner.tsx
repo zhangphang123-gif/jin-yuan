@@ -10,6 +10,7 @@ import {
 interface PromoTickerBannerProps {
   announcements?: string[];
   fallbackText?: string;
+  pickupHours?: string;
 }
 
 const DEFAULT_EN_ANNOUNCEMENTS = [
@@ -17,15 +18,20 @@ const DEFAULT_EN_ANNOUNCEMENTS = [
   '🚚 Nationwide Vacuum-Sealed Delivery: Free Shipping across Malaysia on orders RM 300+!',
   '🍖 Charcoal Roast Pork Belly & Whole Roasted Pig Pre-Orders Now Open!',
   '🥩 Fresh Charcoal Bak Kwa: Select 100g, 300g, 500g, or 1kg packs before adding to cart!',
-  '📍 Penang Store Pickup: Open daily 8:00 AM - 10:00 PM at Chai Leng Park, Perai!',
+  '📍 Penang Store Pickup: Open daily 8:00 AM - 8:00 PM at Chai Leng Park, Perai!',
 ];
 
 export const PromoTickerBanner: React.FC<PromoTickerBannerProps> = ({
   announcements = [],
+  pickupHours,
 }) => {
   const { lang, t } = useLanguage();
   const promoActive = isBakKwa500gFlossPromoActive();
-  const baseZhItems =
+  const effectivePickupHours = (pickupHours || '').trim() || '8:00 AM - 8:00 PM';
+  const replacePickupHours = (text: string) =>
+    text.replace(/8:00\s*AM\s*[-–]\s*(?:10:00|8:00)\s*PM/gi, effectivePickupHours);
+
+  const rawZhItems =
     announcements && announcements.length > 0
       ? announcements
       : [
@@ -33,8 +39,10 @@ export const PromoTickerBanner: React.FC<PromoTickerBannerProps> = ({
           '🚚 全馬常溫獨立真空郵寄服務：訂單累計滿 RM 300 即享免運費直送到府！',
           '🍖 清晨炭火現烤脆皮燒肉、祭神祈福【全隻金牌大燒豬 / 乳豬】新春火熱預訂中！',
           '🥩 正宗古法炭火手工慢烤肉乾：提供 100g、300g、500g、1kg 多克數挑選，先選克數再加入購物車！',
-          '📍 門市自取：檳城北賴柴楞公園 Chai Leng Park 門市營業中 (8:00 AM - 10:00 PM)！',
+          `📍 門市自取：檳城北賴柴楞公園 Chai Leng Park 門市營業中 (${effectivePickupHours})！`,
         ];
+
+  const baseZhItems = rawZhItems.map(replacePickupHours);
 
   const zhItems = promoActive
     ? baseZhItems.some((item) => item.includes('500g') && item.includes('2 月 28'))
@@ -42,9 +50,10 @@ export const PromoTickerBanner: React.FC<PromoTickerBannerProps> = ({
       : [BAKKWA_500G_PROMO_TICKER_ZH, ...baseZhItems]
     : baseZhItems.filter((item) => !(item.includes('500g') && item.includes('2 月 28')));
 
+  const baseEnItems = DEFAULT_EN_ANNOUNCEMENTS.map(replacePickupHours);
   const enItems = promoActive
-    ? [BAKKWA_500G_PROMO_TICKER_EN, ...DEFAULT_EN_ANNOUNCEMENTS]
-    : DEFAULT_EN_ANNOUNCEMENTS;
+    ? [BAKKWA_500G_PROMO_TICKER_EN, ...baseEnItems]
+    : baseEnItems;
 
   const items = lang === 'en' ? enItems : zhItems;
 
